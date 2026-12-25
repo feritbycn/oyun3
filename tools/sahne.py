@@ -211,73 +211,149 @@ elif mode=='press':
             for b in range(nr): fs.append((a*nr+b,a*nr+(b+1)%nr,(a+1)*nr+(b+1)%nr,(a+1)*nr+b))
         me=bpy.data.meshes.new('d');me.from_pydata(vs,[],fs);o=bpy.data.objects.new('d',me);S.collection.objects.link(o);link(o,'bright',True); 
     shoot(330,1000,True)
-elif mode=='gems':
-    which=int(sys.argv[5])
-    world((.62,.72,.9),.30); cam(1.0,(0,0,12)); S.view_settings.view_transform='Standard'; S.view_settings.look='None'
-    nt=S.world.node_tree; bg=[n for n in nt.nodes if n.type=='BACKGROUND'][0]; tc=N(nt,'ShaderNodeTexCoord'); vn=N(nt,'ShaderNodeTexVoronoi'); vn.inputs['Scale'].default_value=2.3; nt.links.new(tc.outputs['Generated'],vn.inputs['Vector']); nt.links.new(ramp(nt,vn.outputs['Distance'],[(.16,(1,1,1)),(.30,(.30,.33,.38)),(.55,(.012,.014,.018))]),bg.inputs[0]); bg.inputs[1].default_value=1.5 if which!=2 else .8
-    for k in range(9):
-        a=k*2.4; q=1.2+.33*k; area((q*math.cos(a),q*math.sin(a),4.3),(0,0,.3),.22+.05*(k%3),16+6*(k%4),[(1,.95,.86),(.8,.9,1),(1,1,1)][k%3])
-    S.cycles.max_bounces=14; S.cycles.transmission_bounces=14; S.cycles.caustics_refractive=True
-    area((-3.2,4.4,5.5),(0,0,0),1.6,330,(1,.95,.88)); area((3.5,-1.5,4),(0,0,0),1.2,70,(.75,.86,1)); area((-.6,1.2,4.2),(0,0,.2),.35,26,(1,1,1)); area((2.4,3.6,3),(0,0,.2),.5,60,(1,1,1))
-    def setm(c1,c2):
+elif mode in('gem2','beast','spider'):
+    which=int(sys.argv[5]); S.view_settings.view_transform='Standard' if mode=='gem2' else 'AgX'
+    if mode=='gem2': S.view_settings.look='None'
+    world((.6,.7,.9),.3); cam(1.0,(0,0,12))
+    nt=S.world.node_tree; bg=[n for n in nt.nodes if n.type=='BACKGROUND'][0]
+    if mode=='gem2':
+        tc=N(nt,'ShaderNodeTexCoord'); vn=N(nt,'ShaderNodeTexVoronoi'); vn.inputs['Scale'].default_value=2.0; nt.links.new(tc.outputs['Generated'],vn.inputs['Vector']); nt.links.new(ramp(nt,vn.outputs['Distance'],[(.18,(1,1,1)),(.36,(.42,.45,.5)),(.62,(.05,.055,.065))]),bg.inputs[0]); bg.inputs[1].default_value=1.7
+    S.cycles.max_bounces=14; S.cycles.transmission_bounces=14
+    area((-3,4.4,5.5),(0,0,0),1.7,300,(1,.96,.9)); area((3.5,-1.5,4),(0,0,0),1.2,90,(.7,.84,1)); area((2.4,3.6,3),(0,0,.2),.5,60,(1,1,1)); area((0,-4,3),(0,0,0),2,70,(1,.75,.6))
+    def glass(c,ior=1.7):
         def f(nt,b):
-            c=ramp(nt,tex(nt,'n',5,9,.7),[(.32,c1),(.68,c2)]); e=edge(nt); c=mix(nt,e,c,tuple(min(1,v*2.1+.05) for v in c2)); nt.links.new(c,b.inputs['Base Color']); b.inputs['Roughness'].default_value=.55; p=bump(nt,b,tex(nt,'n',10,10,.7),.5,.03); bump(nt,b,tex(nt,'n',60,4),.25,.006,p)
-        return mat('plate',f)
-    pc=[((.07,.012,.012),(.17,.03,.028)),((.010,.026,.075),(.026,.065,.17)),((.10,.050,.008),(.23,.12,.02)),((.008,.048,.022),(.022,.12,.055)),((.036,.012,.075),(.09,.034,.17))][which] if which<5 else None
-    if which<5:
-        pm=setm(*pc)
-        # oyuk taş yuva
-        o=box(0,0,0,.915,.915,.30,pm,.07)
-        rim=mat('rim',lambda nt,b:(nt.links.new(ramp(nt,tex(nt,'n',6,8),[(.3,tuple(v*1.3 for v in pc[1])),(.7,tuple(min(1,v*2.3) for v in pc[1]))]),b.inputs['Base Color']),setattr(b.inputs['Metallic'],'default_value',.75),setattr(b.inputs['Roughness'],'default_value',.38),bump(nt,b,tex(nt,'n',22,8),.25,.01)))
-        for s in(-1,1): box(s*.395,0,.13,.07,.86,.10,rim,.03); box(0,s*.395,.13,.86,.07,.10,rim,.03)
-        for a in(-1,1):
-            for d in(-1,1): bolt(a*.395,d*.395,.17,.026,'bright')
-    def glass(c,rough=.0,ior=1.75,dens=2.2,em=.0):
-        def f(nt,b):
-            b.inputs['Base Color'].default_value=(*c,1); b.inputs['Transmission Weight'].default_value=.94; b.inputs['Roughness'].default_value=rough; b.inputs['IOR'].default_value=ior; b.inputs['Coat Weight'].default_value=.3; b.inputs['Emission Color'].default_value=(*c,1); b.inputs['Emission Strength'].default_value=em
+            b.inputs['Base Color'].default_value=(*c,1); b.inputs['Transmission Weight'].default_value=.80; b.inputs['Roughness'].default_value=.0; b.inputs['IOR'].default_value=ior; b.inputs['Coat Weight'].default_value=.6
         return mat('g',f)
-    def facet(rings,n,m,phase=0,sx=1,sy=1,rot=0,sq=False):
-        """halkalardan kesme taş: (yarıçap,z,faz)"""
-        vs=[];fs=[]
-        for r,z,ph in rings:
-            for i in range(n):
-                a=(i+ph)/n*2*math.pi+rot; q=1. if not sq else 1/max(abs(math.cos(a)),abs(math.sin(a)))**.8*.97; vs.append(P(r*q*math.cos(a)*sx,r*q*math.sin(a)*sy,z))
+    def simple(c,r=.4,m=0,coat=0,em=0,sss=0):
+        def f(nt,b):
+            b.inputs['Base Color'].default_value=(*c,1); b.inputs['Roughness'].default_value=r; b.inputs['Metallic'].default_value=m; b.inputs['Coat Weight'].default_value=coat
+            b.inputs['Emission Color'].default_value=(*c,1); b.inputs['Emission Strength'].default_value=em; b.inputs['Subsurface Weight'].default_value=sss; b.inputs['Subsurface Radius'].default_value=(.08,.03,.02)
+        return mat('s',f)
+    def mesh(vs,fs,m,smooth=False,bev=0):
+        me=bpy.data.meshes.new('m');me.from_pydata(vs,[],fs);o=bpy.data.objects.new('m',me);S.collection.objects.link(o);bpy.context.view_layer.objects.active=o;o.select_set(True);bpy.ops.object.mode_set(mode='EDIT');bpy.ops.mesh.select_all(action='SELECT');bpy.ops.mesh.normals_make_consistent(inside=False);bpy.ops.object.mode_set(mode='OBJECT');o.select_set(False)
+        if bev: bv=o.modifiers.new('b','BEVEL');bv.width=bev;bv.segments=3;bv.limit_method='ANGLE';bv.angle_limit=.1
+        return link(o,m,smooth)
+    def gem(outline,m,crown=(1,.985,.80,.60),zc=(.30,.36,.455,.50),pav=((.55,.16),(.03,.02)),bev=.007):
+        """dış çizgiden kesme taş: kuşak, taç, tabla; altta pavyon"""
+        n=len(outline); rings=[(.03,.0),(.55,.14)]+list(zip(crown,zc)); vs=[P(x*r,y*r,z) for r,z in rings for x,y in outline]; fs=[]
         for k in range(len(rings)-1):
-            d=rings[k+1][2]-rings[k][2]
-            for i in range(n):
-                a=k*n+i;b_=k*n+(i+1)%n;c=(k+1)*n+i;e=(k+1)*n+(i+1)%n
-                if d>=0: fs+= [(a,b_,c),(b_,e,c)]
-                else: fs+=[(a,b_,e),(a,e,c)]
-        fs.append(tuple(range((len(rings)-1)*n,len(rings)*n))); fs.append(tuple(reversed(range(n))))
-        me=bpy.data.meshes.new('gem');me.from_pydata(vs,[],fs);me.validate();o=bpy.data.objects.new('gem',me);S.collection.objects.link(o);bpy.context.view_layer.objects.active=o;o.select_set(True);bpy.ops.object.mode_set(mode='EDIT');bpy.ops.mesh.select_all(action='SELECT');bpy.ops.mesh.normals_make_consistent(inside=False);bpy.ops.object.mode_set(mode='OBJECT');o.select_set(False)
-        bv=o.modifiers.new('b','BEVEL');bv.width=.004;bv.segments=2;bv.limit_method='ANGLE';bv.angle_limit=.1; return link(o,m)
-    if which==0: # yakut: yuvarlak pırlanta kesim
-        facet([(.012,.17,0),(.20,.30,.5),(.335,.41,0),(.342,.435,.0),(.272,.505,.5),(.19,.54,1)],11,glass((1,.05,.075),em=.0))
-    if which==1: # safir: yastık kesim
-        facet([(.02,.17,0),(.24,.29,0),(.345,.41,0),(.352,.44,0),(.292,.50,.5),(.215,.54,1)],8,glass((.04,.20,1),em=.0),rot=math.pi/8,sq=True)
-    if which==2: # altın külçe: doğal topak
-        gold=mat('gold',lambda nt,b:(setattr(b.inputs['Metallic'],'default_value',1),nt.links.new(ramp(nt,tex(nt,'n',9,6),[(.3,(.95,.48,.05)),(.7,(1,.72,.20))]),b.inputs['Base Color']),nt.links.new(ramp(nt,tex(nt,'n',16,6),[(.35,.14),(.7,.34)]),b.inputs['Roughness']),bump(nt,b,tex(nt,'n',13,5,.6),.45,.035)))
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=6,radius=1); o=bpy.context.object
-        for v in o.data.vertices:
-            n=v.co.normalized(); d=mn.voronoi(n*1.75+Vector((3.3,1.2,8.1)))[0]; k=.80+.36*(1-min(1,d[0]*1.25))+mn.fractal(n*2.4,1,2,4)*.10; v.co=Vector((n.x*.345*k,n.y*.2*k,n.z*.325*k))
-        o.location=P(0,0,.24); link(o,gold,True)
-    if which==3: # zümrüt: basamak kesim
-        def oct_(w,h,c,z): return [(x,y,z) for x,y in[(w-c,h),(w,h-c),(w,-h+c),(w-c,-h),(-w+c,-h),(-w,-h+c),(-w,h-c),(-w+c,h)]]
-        R=[oct_(.01,.10,.004,.17),oct_(.11,.19,.04,.25),oct_(.20,.28,.07,.33),oct_(.265,.345,.09,.41),oct_(.272,.352,.092,.44),oct_(.232,.312,.078,.485),oct_(.192,.272,.064,.515),oct_(.155,.235,.05,.535)]
-        vs=[P(*p) for r in R for p in r];fs=[(k*8+i,k*8+(i+1)%8,(k+1)*8+(i+1)%8,(k+1)*8+i) for k in range(7) for i in range(8)]+[tuple(range(56,64)),tuple(range(8))]
-        me=bpy.data.meshes.new('e');me.from_pydata(vs,[],fs);o=bpy.data.objects.new('e',me);S.collection.objects.link(o);bpy.context.view_layer.objects.active=o;o.select_set(True);bpy.ops.object.mode_set(mode='EDIT');bpy.ops.mesh.select_all(action='SELECT');bpy.ops.mesh.normals_make_consistent(inside=False);bpy.ops.object.mode_set(mode='OBJECT');bv=o.modifiers.new('b','BEVEL');bv.width=.005;bv.segments=2;link(o,glass((.06,.95,.34),ior=1.6,em=.0))
-    if which==4: # ametist: kristal öbeği
-        g=glass((.62,.16,1),ior=1.55,em=.0)
-        for a,l,r,x,y in[(.05,.62,.105,.0,-.02),(.62,.46,.085,-.09,-.06),(-.60,.48,.088,.09,-.06),(1.15,.32,.07,-.10,-.12),(-1.15,.33,.07,.11,-.12),(.32,.40,.07,-.04,-.10),(-.28,.38,.07,.06,-.12)]:
-            vs=[];nn=6
-            for rr,t in((r*.8,0),(r,.72),(.006,1)):
-                for i in range(nn): 
-                    q=i/nn*2*math.pi; vs.append((rr*math.cos(q),rr*math.sin(q),t*l))
-            fs=[(k*nn+i,k*nn+(i+1)%nn,(k+1)*nn+(i+1)%nn,(k+1)*nn+i) for k in range(2) for i in range(nn)]+[tuple(reversed(range(nn))),tuple(range(12,18))]
-            me=bpy.data.meshes.new('k');me.from_pydata(vs,[],fs);o=bpy.data.objects.new('k',me);S.collection.objects.link(o);o.location=P(x,y-.17,.26+random.uniform(-.02,.07));o.rotation_euler=(random.uniform(-.25,-.05),-a,0);bv=o.modifiers.new('b','BEVEL');bv.width=.004;bv.segments=2;link(o,g)
-    if which==5: # çelik kelepçe
-        for s in(-1,1):
-            box(0,s*.27,.30,.96,.15,.07,'steel',.02)
-            for x in(-.38,0,.38): bolt(x,s*.27,.34,.036,'bright')
-        for s in(-1,1): box(s*.455,0,.2,.06,.74,.26,'steel',.02)
-    shoot(320,320,True)
+            for i in range(n): fs.append((k*n+i,k*n+(i+1)%n,(k+1)*n+(i+1)%n,(k+1)*n+i))
+        fs+= [tuple(range((len(rings)-1)*n,len(rings)*n)),tuple(range(n))]; return mesh(vs,fs,m,bev=bev)
+    def poly(n,r,rot=0,sx=1,sy=1): return [(r*math.cos(i/n*2*math.pi+rot)*sx,r*math.sin(i/n*2*math.pi+rot)*sy) for i in range(n)]
+    def ball(c,r,m,sub=5):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=sub,radius=1,location=P(*c)); o=bpy.context.object; o.scale=(r[0],r[2],r[1]) if isinstance(r,tuple) else (r,r,r); return link(o,m,True)
+    def cone(p,q,r,m,r2=.002,seg=16):
+        a,b=Vector(P(*p)),Vector(P(*q)); bpy.ops.mesh.primitive_cone_add(radius1=r,radius2=r2,depth=(b-a).length,location=(a+b)/2,vertices=seg); o=bpy.context.object; o.rotation_mode='QUATERNION'; o.rotation_quaternion=(b-a).to_track_quat('Z','Y'); return link(o,m,True)
+if mode=='gem2':
+    if which==0: gem(poly(8,.452,math.pi/8),glass((1,.03,.06)))                       # yakut: sekizgen
+    if which==1:                                                                       # safir: damla
+        o=[(0,.46)]+[(.36*math.cos(a),-.09+.36*math.sin(a)) for a in np.linspace(math.radians(28),math.radians(-208),11)]; gem([(x,y) for x,y in o],glass((.015,.22,1)))
+    if which==2: gem([(0,.46),(.25,.23),(.44,0),(.25,-.23),(0,-.46),(-.25,-.23),(-.44,0),(-.25,.23)],glass((1,.47,.0)))   # topaz: baklava
+    if which==3: gem([(.27,.45),(.38,.34),(.38,-.34),(.27,-.45),(-.27,-.45),(-.38,-.34),(-.38,.34),(-.27,.45)],glass((.01,.92,.22),1.6)) # zümrüt: basamak
+    if which==4: gem([(-.40,.33),(-.31,.42),(.31,.42),(.40,.33),(.07,-.43),(-.07,-.43)],glass((.58,.04,1)))                # ametist: üçgen
+    if which==5: # roket
+        red=simple((.75,.03,.025),.25,.1,1); wh=simple((.85,.86,.88),.3,.2,1); dk=simple((.05,.055,.065),.3,.9); gd=simple((1,.62,.12),.22,1)
+        prof=[(-.40,.10),(-.36,.135),(-.2,.165),(0,.175),(.16,.165),(.28,.125),(.37,.065),(.42,.01)]; 
+        vs=[];nr=40
+        for x,r in prof:
+            for i in range(nr): a=i/nr*2*math.pi; vs.append(P(x,r*math.sin(a),.2+r*math.cos(a)))
+        for lo,hi,m in((0,4,wh),(4,7,red)):
+            mesh(vs[lo*nr:(hi+1)*nr],[(k*nr+i,k*nr+(i+1)%nr,(k+1)*nr+(i+1)%nr,(k+1)*nr+i) for k in range(hi-lo) for i in range(nr)],m,True)
+        for x in(-.27,.155): bpy.ops.mesh.primitive_torus_add(major_radius=.168 if x>0 else .154,minor_radius=.013,major_segments=60,location=P(x,0,.2),rotation=(0,math.pi/2,0)); link(bpy.context.object,gd,True)
+        for a in(0,2.1,4.2):
+            c,s_=math.cos(a),math.sin(a); th=.014
+            q=[(-.18,.15),(-.46,.33),(-.47,.22),(-.36,.12)]; v=[P(x,r*c-e*s_,.2+r*s_+e*c) for e in(-th,th) for x,r in q]; mesh(v,[(0,1,2,3),(4,5,6,7)]+[(i,(i+1)%4,4+(i+1)%4,4+i) for i in range(4)],red,bev=.006)
+        ball((.03,.0,.365),(.06,.06,.025),simple((.1,.55,1),.05,.2,1,.6)); cone((-.40,0,.2),(-.48,0,.2),.075,dk,.1)
+    if which==6: # bomba
+        ball((0,-.05,.2),.355,mat('iron',lambda nt,b:(setattr(b.inputs['Metallic'],'default_value',.75),nt.links.new(ramp(nt,tex(nt,'n',5,8,.7),[(.35,(.018,.02,.026)),(.7,(.07,.075,.09))]),b.inputs['Base Color']),setattr(b.inputs['Roughness'],'default_value',.23),setattr(b.inputs['Coat Weight'],'default_value',.8),bump(nt,b,tex(nt,'n',26,5),.12,.01))))
+        hot=simple((1,.16,.01),.4,0,0,7)
+        for rot in((math.pi/2,0,0),(math.pi/2,0,math.pi/2.0)): 
+            bpy.ops.mesh.primitive_torus_add(major_radius=.352,minor_radius=.013,major_segments=90,location=P(0,-.05,.2),rotation=(rot[0]+.5,rot[2]*.8,0)); link(bpy.context.object,hot,True)
+        cyl((.13,.24,.33),(.19,.335,.35),.085,simple((.55,.56,.6),.25,1))
+        pr=None
+        for i in range(9):
+            t=i/8; q=(.19+.17*t,.335+.10*math.sin(t*2.6),.35+.05*t)
+            if pr: cyl(pr,q,.018,simple((.62,.45,.26),.9),10)
+            pr=q
+        ball(pr,.045,simple((1,.75,.2),.5,0,0,16)); ball(pr,.022,simple((1,1,.9),.5,0,0,40))
+    if which==7: # renk küresi
+        def ir(nt,b):
+            g=N(nt,'ShaderNodeNewGeometry'); sx=N(nt,'ShaderNodeSeparateXYZ'); nt.links.new(g.outputs['Position'],sx.inputs[0]); at=N(nt,'ShaderNodeMath',operation='ARCTAN2'); nt.links.new(sx.outputs[2],at.inputs[0]);nt.links.new(sx.outputs[0],at.inputs[1]); n_=N(nt,'ShaderNodeMath',operation='MULTIPLY_ADD'); nt.links.new(at.outputs[0],n_.inputs[0]);n_.inputs[1].default_value=1/(2*math.pi);n_.inputs[2].default_value=.5
+            nz=N(nt,'ShaderNodeMath',operation='MULTIPLY_ADD'); nt.links.new(tex(nt,'n',4,3),nz.inputs[0]); nz.inputs[1].default_value=.35; nt.links.new(n_.outputs[0],nz.inputs[2])
+            fr=N(nt,'ShaderNodeMath',operation='FRACT'); nt.links.new(nz.outputs[0],fr.inputs[0]); c=N(nt,'ShaderNodeCombineColor',mode='HSV'); nt.links.new(fr.outputs[0],c.inputs[0]); c.inputs[1].default_value=.93; c.inputs[2].default_value=1; nt.links.new(c.outputs[0],b.inputs['Base Color']); nt.links.new(c.outputs[0],b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value=.22; b.inputs['Roughness'].default_value=.06; b.inputs['Metallic'].default_value=.35; b.inputs['Coat Weight'].default_value=1
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3,radius=.43,location=P(0,0,.2)); link(bpy.context.object,mat('ir',ir))
+    if which==8: # zincir: kilitli taş
+        ch=simple((.62,.65,.70),.22,1)
+        for sgn in(-1,1):
+            for i in range(9):
+                t=(i-4)*.118; x,y=t,sgn*t
+                bpy.ops.mesh.primitive_torus_add(major_radius=.062,minor_radius=.019,major_segments=28,location=P(x,y,.62+.02*sgn),rotation=(math.pi/2,0,0)); o=bpy.context.object
+                o.scale=(1.35,1,.85); o.rotation_mode='XYZ'; o.rotation_euler=(math.pi/2+(1.1 if i%2 else 0),-sgn*math.pi/4,0); link(o,ch,True)
+        box(0,-.03,.74,.23,.20,.10,simple((1,.60,.10),.24,1),.03); bpy.ops.mesh.primitive_torus_add(major_radius=.075,minor_radius=.022,location=P(0,.08,.74),rotation=(math.pi/2,0,0)); link(bpy.context.object,ch,True); ball((0,-.02,.80),(.025,.025,.02),simple((.02,.02,.02),.6))
+    shoot(288,288,True)
+if mode=='beast':
+    sp,fr=which//2,which%2; random.seed(11+sp)
+    base=[((.16,.022,.016),(.42,.085,.045)),((.055,.028,.10),(.20,.09,.30)),((.035,.085,.085),(.13,.30,.27))][sp]
+    def skin(nt,b):
+        c=ramp(nt,tex(nt,'n',7,8,.65),[(.32,base[0]),(.68,base[1])]); v=tex(nt,'v',22); c=mix(nt,ramp(nt,v,[(.0,0.),(.5,.55)]),c,tuple(x*.35 for x in base[0])); nt.links.new(c,b.inputs['Base Color']); b.inputs['Roughness'].default_value=.42; b.inputs['Coat Weight'].default_value=.35; b.inputs['Coat Roughness'].default_value=.2; b.inputs['Subsurface Weight'].default_value=.12; b.inputs['Subsurface Radius'].default_value=(.06,.02,.01); p=bump(nt,b,v,-.7,.035) if False else bump(nt,b,v,.65,.03); bump(nt,b,tex(nt,'n',40,6),.3,.008,p)
+    sk=mat('skin',skin); bone=mat('bone',lambda nt,b:(nt.links.new(ramp(nt,tex(nt,'n',9,6),[(.3,(.42,.30,.16)),(.7,(.86,.76,.55))]),b.inputs['Base Color']),setattr(b.inputs['Roughness'],'default_value',.32),setattr(b.inputs['Coat Weight'],'default_value',.4)))
+    mo=.11 if fr==0 else .20; my=-.12
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=7,radius=1); o=bpy.context.object
+    for v in o.data.vertices:
+        n=v.co.normalized(); x,y,z=n.x,n.z,-n.y; k=.38*(1+mn.fractal(n*2.2+Vector((sp*7,0,0)),1,2,4)*.07)
+        k*=1+.10*math.exp(-((y-.42)/.16)**2)*max(0,z)     # kaş çıkıntısı
+        # ağız oyuğu ve dudak
+        mx=x*.38;yy=y*.38-my+.18*mx*mx*2; e=math.hypot(mx/.255,yy/mo)
+        if z>0: k*=1-.34*max(0,1-e**4 if e<1 else 0)+.075*math.exp(-((e-1.13)/.16)**2)
+        v.co=n*k
+    o.data.materials.append(sk); inside=simple((.10,.004,.006),.25,0,.8); o.data.materials[0]=sk; o.data.materials.append(inside)
+    for p_ in o.data.polygons:
+        p_.use_smooth=True; c=p_.center; mx,yy=c.x,c.z-my+.36*c.x**2
+        if -c.y>0 and math.hypot(mx/.255,yy/mo)<.93: p_.material_index=1
+    for i in range(9):
+        t=(i-4)/4.6; x=t*.235; h=math.sqrt(max(0,1-t*t)); big=(1.35 if i in(1,7) else .8)*random.uniform(.85,1.1); z=.335-.35*x*x*2
+        yb=my-.36*x*x+mo*h
+        cone((x,yb+.02,z),(x*.97,yb-.085*big,z+.015),.026*(1.2 if big>1 else 1),bone)
+        if i%2==0 or i in(3,5): x2=x*.92; yl=my-.36*x2*x2-mo*h; cone((x2,yl-.02,z),(x2*.97,yl+.062*big,z+.012),.022,bone)
+    if fr: ball((0,my-mo*.55,.27),(.12,.05,.10),simple((.50,.05,.07),.25,0,1,0,.3))
+    def eye(x,y,z,r,col):
+        def f(nt,b):
+            tc=N(nt,'ShaderNodeTexCoord'); m=N(nt,'ShaderNodeSeparateXYZ'); nt.links.new(tc.outputs['Object'],m.inputs[0]); l=N(nt,'ShaderNodeVectorMath',operation='LENGTH'); cb=N(nt,'ShaderNodeCombineXYZ'); nt.links.new(m.outputs[0],cb.inputs[0]);nt.links.new(m.outputs[2],cb.inputs[1]); nt.links.new(cb.outputs[0],l.inputs[0]); c=ramp(nt,l.outputs['Value'],[(.0,tuple(min(1,q*1.5+.1) for q in col)),(.45,col),(.66,tuple(q*.25 for q in col)),(.74,(.55,.46,.33))])
+            sl=N(nt,'ShaderNodeVectorMath',operation='LENGTH'); c2=N(nt,'ShaderNodeCombineXYZ'); a=N(nt,'ShaderNodeMath',operation='MULTIPLY');a.inputs[1].default_value=3.6;nt.links.new(m.outputs[0],a.inputs[0]);nt.links.new(a.outputs[0],c2.inputs[0]);nt.links.new(m.outputs[2],c2.inputs[1]);nt.links.new(c2.outputs[0],sl.inputs[0]); c=mix(nt,ramp(nt,sl.outputs['Value'],[(.50,1.),(.56,0.)]),c,(.004,.003,.003)); nt.links.new(c,b.inputs['Base Color']); nt.links.new(c,b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value=.55; b.inputs['Roughness'].default_value=.04; b.inputs['Coat Weight'].default_value=1
+        ball((x,y,z),r,mat('eye',f)); 
+        # öfkeli göz kapağı
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=40,ring_count=20,radius=r*1.13,location=P(x,y,z-.004)); l=bpy.context.object
+        bm=l.data; import bmesh; q=bmesh.new(); q.from_mesh(bm); s_=1 if x>0 else -1; nn=Vector((s_*-.42 if abs(x)>.02 else 0,0,1)).normalized()
+        bmesh.ops.bisect_plane(q,geom=q.verts[:]+q.edges[:]+q.faces[:],plane_co=nn*r*.28,plane_no=nn,clear_inner=True); q.to_mesh(bm); link(l,sk,True); sd=l.modifiers.new('s','SOLIDIFY'); sd.thickness=.012
+    cols=[(1,.42,.02),(1,.06,.03),(.75,1,.10)][sp]
+    if sp==1:
+        for x,y,r in((-.135,.135,.066),(.135,.135,.066),(-.045,.225,.040),(.045,.225,.040)): eye(x,y,.33,r,cols)
+    else:
+        for s_ in(-1,1): eye(s_*.13,.145,.315,.088,cols)
+    hr=mat('horn',lambda nt,b:(nt.links.new(ramp(nt,tex(nt,'n',14,6),[(.3,(.025,.018,.014)),(.7,(.16,.11,.075))]),b.inputs['Base Color']),setattr(b.inputs['Roughness'],'default_value',.4)))
+    for s_ in(-1,1):
+        if sp!=1:
+            pr=(s_*.21,.28,.12); d=Vector((s_*.7,.75,.05))
+            for i in range(9): 
+                q=tuple(pr[j]+d[j]*.028 for j in range(3)); cone(pr,q,.06*(1-i/9.3),hr,.06*(1-(i+1)/9.3)); pr=q; d=(d+Vector((-s_*.17,.05,.03))).normalized()
+        for i in range(5 if sp==1 else 3):
+            a=math.radians(28+i*(28 if sp==1 else 34)) if sp==1 else math.radians(-35+i*26); c,s2=math.cos(a)*s_,math.sin(a); cone((c*.33,s2*.33,.05),(c*.475,s2*.475,.02),.04,hr)
+        # pençeli kollar
+        x0=s_*.34; cone((x0,-.16,.15),(s_*.42,-.27,.30),.06,sk,.05); ball((s_*.42,-.28,.31),.062,sk,4)
+        for j in(-1,0,1): cone((s_*.42+j*.036,-.31,.33),(s_*.42+j*.055,-.405,.36),.018,bone)
+    shoot(256,256,True)
+if mode=='spider':
+    fr=which
+    def fur(nt,b):
+        c=ramp(nt,tex(nt,'n',9,8,.7),[(.3,(.012,.009,.008)),(.6,(.075,.045,.028)),(.8,(.18,.10,.055))]); nt.links.new(c,b.inputs['Base Color']); b.inputs['Roughness'].default_value=.6; b.inputs['Sheen Weight'].default_value=.5; p=bump(nt,b,tex(nt,'n',45,8,.8),.9,.02)
+    fu=mat('fur',fur); mk=mat('mark',lambda nt,b:(nt.links.new(ramp(nt,tex(nt,'n',12,6),[(.35,(.35,.05,.01)),(.65,(.85,.25,.03))]),b.inputs['Base Color']),setattr(b.inputs['Roughness'],'default_value',.5)))
+    ball((0,-.13,.17),(.155,.195,.14),fu); ball((0,.10,.15),(.105,.115,.085),fu)
+    for i,(y,w) in enumerate([(-.03,.05),(-.11,.07),(-.19,.055),(-.255,.03)]): ball((0,y,.17+.135*math.sqrt(max(0,1-((y+.13)/.195)**2))),(w,.022,.012),mk,4)
+    er=simple((1,.05,.02),.05,0,1,3)
+    for x,y,r in((-.032,.19,.017),(.032,.19,.017),(-.06,.165,.012),(.06,.165,.012),(-.022,.155,.012),(.022,.155,.012)): ball((x,y,.215),r,er,3)
+    for s_ in(-1,1):
+        cone((s_*.03,.20,.15),(s_*.022,.275,.14),.024,simple((.05,.01,.01),.2,0,1))
+        for i in range(4):
+            a=math.radians([62,24,-16,-54][i]+(9 if (i+(s_>0)+fr)%2 else -9)); c,s2=math.cos(a)*s_,math.sin(a); p0=(c*.08,.09+s2*.08,.15); L=[.40,.36,.37,.43][i]; p1=(c*L*.45,.08+s2*L*.45,.36); p2=(c*L*.92,.06+s2*L*.92,.20); p3=(c*L*1.1,.05+s2*L*1.13-.015,.02)
+            cone(p0,p1,.024,fu,.027); cone(p1,p2,.026,fu,.017); cone(p2,p3,.016,fu,.005); ball(p1,.028,mk,3); ball(p2,.018,fu,3)
+    shoot(256,256,True)

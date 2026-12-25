@@ -7,7 +7,13 @@ import g1 from "../assets/gem1.webp";
 import g2 from "../assets/gem2.webp";
 import g3 from "../assets/gem3.webp";
 import g4 from "../assets/gem4.webp";
-import clamp from "../assets/clamp.webp";
+import chain from "../assets/chain.webp";
+import rocket from "../assets/rocket.webp";
+import bomb from "../assets/bomb.webp";
+import orb from "../assets/orb.webp";
+import swarm from "../assets/swarm.webp";
+import scale from "../assets/scale.jpg";
+import scaleN from "../assets/scale_n.jpg";
 import skin from "../assets/skin.jpg";
 import skinN from "../assets/skin_n.jpg";
 import eye from "../assets/eye.jpg";
@@ -20,7 +26,7 @@ import scuff from "../assets/scuff.jpg";
 import stone from "../assets/stone.jpg";
 import stoneN from "../assets/stone_n.jpg";
 export { default as heroBin } from "../assets/hero.bin";
-const urls = { plate, gate, press, g0, g1, g2, g3, g4, clamp, skin, skinN, eye, cloth, clothN, shoe, shoeN, vest, scuff, stone, stoneN };
+const urls = { plate, gate, press, g0, g1, g2, g3, g4, chain, rocket, bomb, orb, swarm, scale, scaleN, skin, skinN, eye, cloth, clothN, shoe, shoeN, vest, scuff, stone, stoneN };
 export async function loadTextures(maxAniso) {
   const out = {};
   await Promise.all(

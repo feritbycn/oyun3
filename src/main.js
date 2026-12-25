@@ -1,10 +1,12 @@
 import * as T from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { config, moves, matches, swap, settle, cleared, refresh } from "./rules.mjs";
+import { config, moves, matches, swap, settle, cleared, refresh, rewards, blast, fuse } from "./rules.mjs";
 import { loadTextures, heroBin } from "./assets.mjs";
 import { buildHero } from "./hero.mjs";
 import { poser } from "./pose.mjs";
 import { Rubble, MAX } from "./rubble.mjs";
+import { makeSwarm, makeSnakes } from "./creatures.mjs";
+import { makeFx } from "./fx.mjs";
 
 const $ = (s) => document.getElementById(s),
   canvas = document.querySelector("canvas"),
@@ -85,9 +87,16 @@ function put(o, x, y, z, parent = scene) {
 }
 
 /* ---------- oyun durumu ---------- */
-const zones = ["Kuzey Kuyusu", "Basınç Odası", "Magma Hattı", "Son Sığınak"],
-  tints = [0xffffff, 0xc9dcf2, 0xffc6a0, 0xd9cdf5],
+const tints = [0xffffff, 0xc9dcf2, 0xffc6a0, 0xd9cdf5],
   zoneOf = (k) => (k <= 5 ? 0 : k <= 12 ? 1 : k <= 22 ? 2 : 3);
+/** Her bölümde başka bir tehdit yığılır. */
+const threats = [
+  { kind: "rock", title: "Göçük", warn: "Tavan çöküyor!", over: "Kayalar" },
+  { kind: "snake", title: "Yılan yuvası", warn: "Yılanlar geliyor!", over: "Yılanlar" },
+  { kind: "beast", title: "Canavar ini", warn: "Canavarlar uyandı!", over: "Canavarlar" },
+  { kind: "spider", title: "Örümcek istilası", warn: "Örümcekler her yerde!", over: "Örümcekler" },
+], threat = () => threats[(n - 1) % threats.length];
+let pending = null, lair, swarm, snakes, fx, brace = false, pressX = -3.86, glint = 0;
 let n, cfg, b = [], remaining = 1, charges, open = 0, status = "loading", selected = -1, help = [], idle = 0, anim = 0, chain = 0, elapsed = 0, timer, gesture = null, unlocked = 1, shake = 0;
 try {
   unlocked = Math.min(31, Number(localStorage.derinlik) || 1);
@@ -111,17 +120,36 @@ function glowTexture() {
   const c = document.createElement("canvas");
   c.width = c.height = 160;
   const g = c.getContext("2d");
-  g.strokeStyle = "#ffe9b0";
+  g.strokeStyle = "#ffffff";
   g.lineWidth = 5;
-  g.shadowColor = "#ffb938";
+  g.shadowColor = "#9fd8ff";
   g.shadowBlur = 16;
   for (let i = 0; i < 3; i++) {
     g.beginPath();
-    g.roundRect(20, 20, 120, 120, 12);
+    g.roundRect(20, 20, 120, 120, 26);
     g.stroke();
   }
   const t = new T.CanvasTexture(c);
   t.colorSpace = T.SRGBColorSpace;
+  return t;
+}
+function cellTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d"), l = g.createLinearGradient(0, 0, 0, 128);
+  l.addColorStop(0, "rgba(16,20,28,.86)");
+  l.addColorStop(1, "rgba(40,48,62,.80)");
+  g.fillStyle = l;
+  g.beginPath();
+  g.roundRect(4, 4, 120, 120, 20);
+  g.fill();
+  g.strokeStyle = "rgba(170,196,230,.20)";
+  g.lineWidth = 2;
+  g.stroke();
+  const t = new T.CanvasTexture(c);
+  t.colorSpace = T.SRGBColorSpace;
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.repeat.set(6, 7);
   return t;
 }
 function rockGeometry(seed) {
@@ -181,6 +209,10 @@ function buildWorld() {
   catcher(1.3, 3.5, -1.05, 4.6, 4);
   catcher(0, -2.05, -0.44, 6.1, 7.1);
 
+  const cells = put(new T.Mesh(quad, new T.MeshBasicMaterial({ map: cellTexture(), transparent: true, toneMapped: false, depthWrite: false })), 0, -2.05, -0.3);
+  cells.scale.set(6.07, 7.08, 1);
+  cells.renderOrder = -8.5;
+
   gateMesh = put(new T.Mesh(quad, sprite(tex.gate)), -1.03, 3.53, 0.42);
   gateMesh.scale.set(0.546, 3.9, 1);
   gateMesh.renderOrder = 3;
@@ -208,6 +240,15 @@ function buildWorld() {
     rockMeshes.push(m);
   }
 
+  // Canlıların arkasını karartır; siluetleri öne çıkar
+  lair = put(new T.Mesh(quad, new T.MeshBasicMaterial({ color: 0x07080a, transparent: true, opacity: 0.72, depthWrite: false })), 1.32, 3.5, -0.98);
+  lair.scale.set(4.55, 3.95, 1);
+  lair.renderOrder = -7;
+  swarm = makeSwarm(tex.swarm);
+  snakes = makeSnakes(tex.scale, tex.scaleN);
+  scene.add(swarm.mesh, snakes.mesh);
+  fx = makeFx(scene);
+
   // Hedef sütun ışıkları
   const arrow = new T.Shape([[-0.2, 0.07], [0, -0.06], [0.2, 0.07], [0.2, 0.0], [0, -0.13], [-0.2, 0.0]].map((p) => new T.Vector2(...p)));
   const arrowGeo = new T.ShapeGeometry(arrow);
@@ -234,19 +275,16 @@ function buildWorld() {
 }
 
 /* ---------- taşlar ---------- */
-const gemMat = [], palette = [0xff2038, 0x2b62ff, 0xffc233, 0x16d874, 0xa03cff];
-let clampMat;
+const palette = [0xff2038, 0x2b7bff, 0xffb01e, 0x16e070, 0xb03cff], mats = {};
 function token(t) {
   const g = new T.Group();
-  if (!gemMat.length) {
-    for (let i = 0; i < 5; i++) gemMat.push(sprite(tex["g" + i]));
-    clampMat = sprite(tex.clamp);
-  }
-  const m = new T.Mesh(quad, gemMat[t.c]);
+  if (!mats.g0) for (const k of ["g0", "g1", "g2", "g3", "g4", "chain", "rocket", "bomb", "orb"]) mats[k] = sprite(tex[k]);
+  const m = new T.Mesh(quad, mats[t.s ? (t.s === "h" || t.s === "v" ? "rocket" : t.s) : "g" + t.c]);
   m.renderOrder = 4;
+  if (t.s === "v") m.rotation.z = Math.PI / 2;
   g.add(m);
   if (t.hard) {
-    const c = new T.Mesh(quad, clampMat);
+    const c = new T.Mesh(quad, mats.chain);
     c.position.z = 0.01;
     c.renderOrder = 5;
     g.add(c);
@@ -255,14 +293,15 @@ function token(t) {
 }
 const shardGeo = new T.OctahedronGeometry(0.1), shardMat = [];
 function burst(x, y, c) {
+  fx.pop(x, y, c < 0 ? 0xffffff : palette[c]);
+  if (c < 0 || shards.length > 60) return;
   shardMat[c] ??= new T.MeshPhysicalMaterial({ color: palette[c], roughness: 0.08, metalness: c === 2 ? 1 : 0.15, clearcoat: 1, emissive: palette[c], emissiveIntensity: 0.18 });
-  for (let j = 0; j < 7; j++) {
+  for (let j = 0; j < 4; j++) {
     const o = new T.Mesh(shardGeo, shardMat[c]);
     put(o, x + (Math.random() - 0.5) * 0.5, y + (Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 0.5);
     o.scale.set(0.5 + Math.random() * 0.7, 0.4 + Math.random(), 0.5);
     shards.push({ o, vx: Math.random() * 7 - 3.5, vy: 1 + Math.random() * 5.5, r: Math.random() * 16 - 8, life: 0.95 });
   }
-  puff(x, y, 1.1, 0.75);
 }
 function puff(x, y, size, life) {
   if (dust.length > 26) return;
@@ -278,7 +317,7 @@ function flash(msg) {
 }
 function sync() {
   for (const [t, p] of tiles)
-    if (!b.includes(t) || p.userData.hard !== t.hard || p.userData.c !== t.c) {
+    if (!b.includes(t) || p.userData.hard !== t.hard || p.userData.c !== t.c || p.userData.s !== t.s) {
       scene.remove(p);
       tiles.delete(t);
     }
@@ -286,7 +325,7 @@ function sync() {
     if (t && !tiles.has(t)) {
       const p = token(t);
       p.position.set(cellX(i), cellY(i), 0);
-      p.userData = { hard: t.hard, c: t.c };
+      p.userData = { hard: t.hard, c: t.c, s: t.s, vx: 0, vy: 0, born: t.s ? 1 : 0 };
       scene.add(p);
       tiles.set(t, p);
     }
@@ -308,7 +347,7 @@ function sync() {
 /* ---------- arayüz akışı ---------- */
 function panel(title, desc, buttons, mode = "") {
   const a = document.createElement("article");
-  a.innerHTML = `<small>${zones[zoneOf(n)]} <span>Bölüm ${n}</span></small><h1>${title}</h1><p>${desc}</p>`;
+  a.innerHTML = `<small>${threat().title} <span>Bölüm ${n}</span></small><h1>${title}</h1><p>${desc}</p>`;
   buttons.forEach(([txt, fn], i) => {
     const e = document.createElement("button");
     e.textContent = txt;
@@ -330,7 +369,7 @@ function pause() {
   if (status !== "play") return;
   status = "pause";
   dirty = true;
-  panel("Mola", `Işıklı oklarla gösterilen dört sütundan ${cfg.need} tanesini tamamen boşalt. Kazma, seçtiğin taşın satırını kırar. Çelik kelepçeyi ilk eşleşme söker.`, [
+  panel("Mola", `Işıklı oklarla gösterilen dört sütundan ${cfg.need} tanesini tamamen boşalt. 4 taş roket, L ya da T bomba, 5 taş renk küresi verir. Güçlere dokunarak patlat; iki gücü birleştirirsen etki büyür. Zincirli taş iki vuruşta kırılır.`, [
     ["Devam et", resume],
     ["Yeniden başla", () => start(n)],
     ["Bölümler", levels],
@@ -363,23 +402,31 @@ function start(k, intro = false) {
   idle = anim = chain = elapsed = shake = 0;
   gesture = null;
   heights(true);
-  rubble.reset();
+  pending = null;
+  brace = false;
+  fx.clear();
+  const th = threat();
+  rubble.reset(th.kind);
+  rockMeshes.forEach((m) => (m.visible = th.kind === "rock"));
+  swarm.mesh.visible = th.kind === "beast" || th.kind === "spider";
+  snakes.mesh.visible = th.kind === "snake";
+  lair.visible = th.kind !== "rock";
   sync();
   flash("");
   const z = zoneOf(n);
-  $("area").textContent = zones[z];
+  $("area").textContent = th.title;
   $("level").textContent = "Bölüm " + n;
   plateMesh.material.color.set(tints[z]);
   sun.color.set([0xffe0ba, 0xdcecff, 0xffbf94, 0xeadcff][z]);
-  $("tip").textContent = `Oklu sütunlardan ${cfg.need} tanesini boşalt`;
+  $("tip").textContent = `${th.over} aksın: oklu ${cfg.need} sütunu boşalt`;
   resume();
   if (intro) {
     status = "ready";
-    panel("Derinlik", `Tünel çöküyor, pres yaklaşıyor. Aynı taştan en az üçünü yan yana ya da üst üste getir, ${cfg.need} oklu sütunu boşaltıp molozu akıt.`, [
+    panel("Derinlik", `${th.warn} Geciktikçe pres madenciyi sıkıştırıyor. Üç aynı taşı yan yana getir, ${cfg.need} oklu sütunu boşalt, yolu aç.`, [
       ["Kurtarmaya başla", resume],
       ["Bölümler", levels],
     ], "low");
-  } else if (n === 9) flash("Çelik kelepçe iki eşleşmede kırılır");
+  } else flash(n === 6 ? "Zincirli taş iki vuruşta kırılır" : th.warn);
 }
 function finish() {
   status = "win";
@@ -387,7 +434,7 @@ function finish() {
   try {
     localStorage.derinlik = unlocked;
   } catch {}
-  panel(n === 30 ? "Herkes güvende!" : "Madenci kurtuldu!", `${Math.ceil(remaining)} saniye arttı.` + (n === 5 ? " Sıradaki görevde iki sütun açman gerekiyor." : n === 30 ? " Son tahliyeyi tamamladın." : ""), [
+  panel(n === 30 ? "Herkes güvende!" : "Madenci kurtuldu!", `${Math.ceil(remaining)} saniye arttı.` + (n < 30 && config(n + 1).need > cfg.need ? ` Sıradaki görevde ${config(n + 1).need} sütun açman gerekiyor.` : n === 30 ? " Son tahliyeyi tamamladın." : ""), [
     [n === 30 ? "Baştan oyna" : "Sonraki bölüm", () => start(n === 30 ? 1 : n + 1)],
     ["Bölümler", levels],
   ], "low");
@@ -401,29 +448,79 @@ function heights(full) {
     rubble.heights[c] = k;
   }
 }
-function pop(hits) {
-  const before = open;
-  for (const i of hits) {
-    const p = tiles.get(b[i]);
-    burst(p.position.x, p.position.y, b[i].c);
-  }
-  settle(b, hits);
+const GAP = 0.045;
+/** Vurulan taşları sırayla patlatır; tahta, son patlamadan sonra oturur. */
+function pop(hits, made = new Map(), delay = new Map()) {
+  const at = new Map([...hits].filter((i) => b[i]).map((i) => [i, (delay.get(i) || 0) * GAP]));
+  pending = { hits: new Set(at.keys()), made, at, t: 0, done: new Set(), pull: made.size === 1 ? [...made.keys()][0] : -1 };
+  anim = Math.max(0, ...at.values()) + 0.17;
+  shake = Math.max(shake, 0.04 + hits.size * 0.006);
+}
+function land() {
+  const { hits, made } = pending, before = open;
+  pending = null;
+  settle(b, hits, made);
   sync();
   heights();
-  anim = 0.26;
-  shake = Math.max(shake, 0.05 + hits.size * 0.008);
+  anim = 0.3;
   if (open > before) {
     shake = 0.2;
     if (open < cfg.need) flash(`Sütun açıldı, ${cfg.need - open} kaldı`);
   }
   if (open >= cfg.need) {
     status = "escape";
-    elapsed = 0;
+    elapsed = anim = 0;
     rubble.feed = false;
-    flash("Tahliye başladı");
+    flash("Yol açıldı!");
     selected = -1;
     help = [];
   }
+}
+/** Güçleri ateşler */
+function ignite(seeds) {
+  resetPick();
+  chain = Math.max(chain, 1);
+  const r = blast(b, seeds);
+  for (const f of r.fx) {
+    const x = cellX(f.i), y = cellY(f.i), wait = f.at * GAP, wide = f.r || 0;
+    if (f.s === "bomb") {
+      fx.bomb(x, y, 1 + wide * 0.6, wait);
+      setTimeout(() => {
+        rubble.kick(x, y, 3.2 + wide, 9);
+        shake = Math.max(shake, 0.42 + wide * 0.2);
+      }, wait * 1000);
+    } else if (f.s === "orb") {
+      fx.orb(x, y, f.cells.map((k) => [cellX(k), cellY(k)]), f.c >= 0 ? [palette[f.c], 0xffffff] : palette, wait);
+      shake = Math.max(shake, 0.25);
+    } else {
+      fx.rocket(x, y, f.s === "v", wait, 1 + wide * 1.6);
+      shake = Math.max(shake, 0.2);
+    }
+  }
+  pop(r.hits, new Map(), r.delay);
+}
+const praise = ["", "", "Güzel!", "Harika!", "Muhteşem!", "Efsane!"];
+/** Kombo: süre kazandırır, presi geri iter; üçlüden itibaren tahtaya güç düşürür. */
+function combo() {
+  chain++;
+  const add = Math.min(chain, 5);
+  remaining = Math.min(cfg.time, remaining + add);
+  const e = $("combo");
+  e.innerHTML = `<b>${chain}× Kombo</b><span>${praise[Math.min(chain, 5)]} +${add} sn</span>`;
+  e.classList.remove("go2");
+  void e.offsetWidth;
+  e.classList.add("go2");
+}
+function gift() {
+  const free = b.map((t, i) => (t && !t.s && !t.hard ? i : -1)).filter((i) => i >= 0), lane = free.filter((i) => i % 6 > 1), from = lane.length ? lane : free;
+  if (!from.length) return;
+  const i = from[Math.floor(Math.random() * from.length)], s = chain >= 5 ? "orb" : chain === 4 ? "bomb" : Math.random() < 0.5 ? "bomb" : "v";
+  b[i] = { s, c: -1, hard: false };
+  sync();
+  const x = cellX(i), y = cellY(i);
+  fx.add("beam", x / 2, (y + 0.4) / 2, { color: 0xffd36b, w: Math.hypot(x, y - 0.4) * 1.3, h: 0.5, from: 1, to: 1, rot: Math.atan2(y - 0.4, x), life: 0.45 });
+  fx.add("ring", x, y, { color: 0xffd36b, from: 0.4, to: 2.2, life: 0.5 });
+  flash({ orb: "Kombo ödülü: renk küresi", bomb: "Kombo ödülü: bomba", v: "Kombo ödülü: roket" }[s]);
 }
 function resetPick() {
   selected = -1;
@@ -434,6 +531,8 @@ function attempt(i, j) {
   resetPick();
   if (!b[i] || !b[j] || Math.abs((i % 6) - (j % 6)) + Math.abs(Math.floor(i / 6) - Math.floor(j / 6)) !== 1) return;
   swap(b, i, j);
+  chain = 1;
+  if (b[i].s || b[j].s) return ignite(fuse(b, i, j));
   const hits = matches(b);
   if (!hits.size) {
     swap(b, i, j);
@@ -445,8 +544,7 @@ function attempt(i, j) {
     flash("Üç aynı taşı yan yana getir");
     return;
   }
-  chain = 1;
-  pop(hits);
+  pop(hits, rewards(b, hits, [j, i]));
 }
 function pick(e) {
   const r = canvas.getBoundingClientRect(),
@@ -479,26 +577,29 @@ canvas.onpointerup = (e) => {
   const { i } = gesture;
   gesture = null;
   if (status !== "play" || anim) return;
+  if (b[i]?.s) {
+    chain = 1;
+    return ignite([{ i, s: b[i].s }]);
+  }
   if (selected === i) selected = -1;
   else if (selected >= 0 && (Math.abs(i - selected) === 6 || (Math.abs(i - selected) === 1 && Math.floor(i / 6) === Math.floor(selected / 6)))) attempt(selected, i);
   else selected = i;
 };
 function hint() {
   if (status !== "play" || anim) return;
-  const m = moves(b)[0];
+  const m = moves(b)[0], power = b.findIndex((t) => t?.s);
   resetPick();
+  if (power >= 0) return void (help = [power]);
   if (m) help = [m.i, m.j];
 }
 $("hint").onclick = hint;
 $("blast").onclick = () => {
   if (status !== "play" || anim || !charges) return;
   if (selected < 0) return flash("Önce bir taşa dokun, sonra kazmaya bas");
-  const row = Math.floor(selected / 6);
   charges--;
-  resetPick();
   chain = 1;
-  shake = 0.22;
-  pop(b.map((t, i) => (t && Math.floor(i / 6) === row ? i : -1)).filter((i) => i >= 0));
+  $("blast").querySelector("b").textContent = charges;
+  ignite([{ i: selected, s: "h" }]);
 };
 $("pause").onclick = pause;
 document.onvisibilitychange = () => {
@@ -510,10 +611,9 @@ window.onkeydown = (e) => {
 
 /* ---------- döngü ---------- */
 const ease = (x) => ((x = Math.min(1, Math.max(0, x))), x * x * (3 - 2 * x)),
-  target = new T.Vector3(),
   mat4 = new T.Matrix4(), q1 = new T.Quaternion(), e1 = new T.Euler(), v1 = new T.Vector3(), s1 = new T.Vector3(),
   zero = new T.Matrix4().makeScale(0, 0, 0);
-let zoom = 0, yaw = YAW, cheer = 0, blend = 0, lookT = 0, wasPush = true;
+let zoom = 0, tightness = 0, yaw = YAW, blend = 0, lookT = 0, wasPush = true;
 const prevQ = new Map();
 function animateHero(dt, t) {
   const pushing = !(status === "win" || (status === "escape" && elapsed > 1.75));
@@ -521,19 +621,28 @@ function animateHero(dt, t) {
     wasPush = pushing;
     blend = 1;
   }
-  if (blend > 0) for (const k in hero.bones) prevQ.set(k, hero.bones[k].quaternion.clone());
+  for (const k in hero.bones) prevQ.set(k, (prevQ.get(k) || new T.Quaternion()).copy(hero.bones[k].quaternion));
   const hipOld = hero.bones.Hips.position.clone();
-  yaw += ((pushing ? YAW : 0.32) - yaw) * (1 - Math.exp(-5 * dt));
+  yaw += ((pushing ? (brace ? 0.2 + 0.62 * tightness : YAW) : 0.32) - yaw) * (1 - Math.exp(-5 * dt));
   hero.root.rotation.y = yaw;
   if (pushing) {
     const danger = 1 - remaining / cfg.time;
     // arada bir kameraya bakar; menüde daha uzun
     const cyc = t % 7, look = status === "ready" ? ease(cyc - 1) * ease(6 - cyc) : ease(cyc - 4.2) * ease(6.2 - cyc) * 0.8;
     lookT += (look - lookT) * (1 - Math.exp(-6 * dt));
-    pose.push(t * (1 + danger * 0.5), (GATE_FACE - hero.root.position.x) / S, YAW, 0.4 + danger * 0.6, lookT);
-    cheer = 0;
+    const tip = pressX + 0.54, gap = (GATE_FACE - tip) / S, tight = brace ? gap < 9.2 : gap < 8.6;
+    if (tight !== brace) {
+      brace = tight;
+      blend = 1;
+    }
+    const rx = brace ? (GATE_FACE + tip) / 2 : -2.32;
+    hero.root.position.x += (rx - hero.root.position.x) * (1 - Math.exp(-6 * dt));
+    const X = hero.root.position.x;
+    tightness = ease((8.8 - gap) / 4.2);
+    if (brace) pose.brace(t * (1 + danger * 0.6), (GATE_FACE - X) / S, (X - tip) / S, yaw, tightness);
+    else pose.push(t * (1 + danger * 0.5), (GATE_FACE - X) / S, YAW, 0.4 + danger * 0.6, lookT, gap);
   } else {
-    cheer = 1;
+    hero.root.position.x += (-2.32 - hero.root.position.x) * (1 - Math.exp(-3 * dt));
     pose.stand(t, 1);
   }
   if (blend > 0) {
@@ -561,16 +670,21 @@ function drawRocks() {
   for (const m of rockMeshes) m.instanceMatrix.needsUpdate = true;
 }
 function update(dt, t) {
+  if (pending) pending.t += dt;
   if (status === "play") {
     idle += dt;
     if (anim > 0) {
       anim = Math.max(0, anim - dt);
       if (!anim) {
-        const m = matches(b);
-        if (m.size) {
-          pop(m);
-          if (status === "play") flash("Zincir ×" + ++chain);
-        } else if (!moves(b).length) {
+        const m = pending ? null : matches(b);
+        if (pending) land();
+        else if (m.size) {
+          combo();
+          pop(m, rewards(b, m));
+        } else if (chain >= 3) {
+          gift();
+          chain = 0;
+        } else if (!moves(b).length && !b.some((t) => t?.s)) {
           refresh(b, cfg);
           sync();
           heights();
@@ -581,7 +695,7 @@ function update(dt, t) {
       remaining = Math.max(0, remaining - dt);
       if (!remaining) {
         status = "lost";
-        panel("Süre doldu", "Okların altındaki sütunlara odaklan. Satır kırmak için bir taşa, ardından kazmaya dokun.", [
+        panel("Madenci sıkıştı!", "Kombolar presi geri iter. 4'lü ve 5'li eşleşmelerle roket, bomba ve renk küresi kazan.", [
           ["Tekrar dene", () => start(n)],
           ["Bölümler", levels],
         ]);
@@ -592,12 +706,13 @@ function update(dt, t) {
     elapsed += dt;
     if (elapsed < 1.2) shake = Math.max(shake, 0.05);
     if (Math.random() < dt * 9 && elapsed < 1.5) puff(-0.5 + Math.random() * 3.5, 1 + Math.random() * 2, 1.9, 1.1);
-    if (elapsed > 3.3) finish();
+    if (elapsed > 3.6) finish();
   }
   const freed = status === "escape" || status === "win", el = status === "win" ? 9 : freed ? elapsed : 0;
   gateMesh.position.y = 3.53 + 4 * ease((el - 1.35) / 0.9);
   const danger = 1 - remaining / cfg.time;
-  pressMesh.position.x = -3.86 + danger * 0.72 - 1.2 * ease((el - 0.9) / 1.1) + (danger > 0.8 && !freed ? Math.sin(t * 47) * 0.008 : 0);
+  pressX += (-3.86 + ease(danger * 0.5) * 2 * 1.27 * (freed ? 1 - ease((el - 0.6) / 0.9) : 1) - pressX) * (1 - Math.exp(-5 * dt));
+  pressMesh.position.x = pressX - 1.0 * ease((el - 1.2) / 0.9) + (danger > 0.8 && !freed ? Math.sin(t * 47) * 0.008 : 0);
   animateHero(dt, t);
   const seconds = Math.ceil(remaining);
   $("time").textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
@@ -607,9 +722,32 @@ function update(dt, t) {
   b.forEach((a, i) => {
     if (!a) return;
     const p = tiles.get(a), hi = help.includes(i), sel = selected === i;
-    p.position.lerp(target.set(cellX(i), cellY(i), sel ? 0.45 : hi ? 0.25 : 0), 1 - Math.exp(-19 * dt));
-    p.scale.setScalar(sel ? 1.06 : hi ? 1 + 0.045 * Math.sin(t * 7) : 1);
-    p.rotation.z = hi ? 0.05 * Math.sin(t * 7) : 0;
+    const u = p.userData, dying = pending?.hits.has(i) ? pending.t - pending.at.get(i) : -1;
+    let scale = sel ? 1.08 : hi ? 1 + 0.05 * Math.sin(t * 7) : 1, sy = 1;
+    if (dying >= 0) {
+      if (!pending.done.has(i)) {
+        pending.done.add(i);
+        burst(p.position.x, p.position.y, a.c);
+      }
+      if (!a.hard && pending.pull !== i) scale *= dying < 0.05 ? 1 + dying * 5 : Math.max(0, 1.25 - (dying - 0.05) * 11);
+    }
+    // yaylı düşüş: taşlar oturunca hafifçe zıplar
+    const goal = dying >= 0 && pending.pull >= 0 ? pending.pull : i, step = dt / 2;
+    for (let q = 0; q < 2; q++) {
+      u.vx += ((cellX(goal) - p.position.x) * 420 - u.vx * 27) * step;
+      u.vy += ((cellY(goal) - p.position.y) * 420 - u.vy * 27) * step;
+      p.position.x += u.vx * step;
+      p.position.y += u.vy * step;
+    }
+    p.position.z = sel ? 0.45 : hi ? 0.25 : 0;
+    sy = 1 + Math.max(-0.16, Math.min(0.14, Math.abs(u.vy) * 0.012 - (u.vy > 0.3 ? 0.08 : 0)));
+    if (u.born > 0) {
+      u.born = Math.max(0, u.born - dt * 3);
+      scale *= 1 + Math.sin(u.born * 9) * 0.35 * u.born;
+    }
+    if (a.s === "bomb") scale *= 1 + 0.045 * Math.sin(t * 8 + i);
+    p.scale.set(scale / Math.sqrt(sy), scale * sy, 1);
+    p.rotation.z = a.s === "orb" ? t * 0.9 : a.s === "h" || a.s === "v" ? 0.05 * Math.sin(t * 9 + i) : hi ? 0.05 * Math.sin(t * 7) : 0;
     if (sel || (hi && i === help[0])) {
       glow.position.set(p.position.x, p.position.y, 0.6);
       glow.material.opacity = sel ? 0.95 : 0.45 + 0.35 * Math.sin(t * 7);
@@ -618,7 +756,19 @@ function update(dt, t) {
   markers.forEach((m) => (m.visible = m.userData.on && zoom < 0.5));
   markers.forEach((m, i) => m.children.forEach((c, j) => c.name && (c.material.opacity = 0.5 + 0.5 * Math.max(0, Math.sin(t * 4 - j * 0.5 - i * 0.2)))));
   rubble.update(dt);
-  drawRocks();
+  if (rubble.kind === "rock") drawRocks();
+  else if (rubble.kind === "snake") snakes.draw(rubble, t);
+  else swarm.draw(rubble, t);
+  fx.update(dt);
+  if ((glint -= dt) < 0 && status === "play" && zoom < 0.3) {
+    glint = 0.22 + Math.random() * 0.4;
+    const k = Math.floor(Math.random() * 42), a = b[k];
+    if (a) {
+      const p = tiles.get(a).position;
+      if (a.s) fx.add("glow", p.x, p.y, { color: a.s === "bomb" ? 0xff6a20 : a.s === "orb" ? 0xffffff : 0x7fd4ff, from: 1, to: 1.9, life: 0.7, alpha: 0.6 });
+      else fx.glint(p.x - 0.18 + Math.random() * 0.3, p.y + 0.12 + Math.random() * 0.2);
+    }
+  }
   for (let i = shards.length - 1; i >= 0; i--) {
     const a = shards[i];
     a.life -= dt;

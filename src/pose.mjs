@@ -85,14 +85,15 @@ export function poser(h) {
   const FWD = V(0, 0, 1);
   const api = {
     /** Kapıya yaslanıp itme. D: kapı yüzeyinin dünyadaki +x uzaklığı (dm), yaw: gövde dönüşü */
-    push(t, D = 6.6, yaw = 1.22, strain = 0.5, look = 0) {
+    push(t, D = 6.6, yaw = 1.22, strain = 0.5, look = 0, gap = 12) {
+      const rear = Math.min(10.6, gap - 0.9), near = (10.6 - rear) / 4;
       const cs = Math.cos(yaw), sn = Math.sin(yaw), at = (x, d) => (D - d - x * cs) / sn;
       const w = Math.sin(t * 1.9) * 0.5 + Math.sin(t * 5.3) * 0.12 * strain, tr = Math.sin(t * 31) * 0.012 * strain;
-      trunk(V(0.1, -1.1 + w * 0.1, at(0, 5.9) + w * 0.16), 0.46 + w * 0.03, 0.12, 0.02, -0.1,
+      trunk(V(0.1, -1.1 + w * 0.1, at(0, 5.9 - near * 1.5) + w * 0.16), 0.46 - near * 0.2 + w * 0.03, 0.12, 0.02, -0.1,
         [0.14 + 0.05 * Math.sin(t * 1.3) - look * 0.12, -0.08 - look * 0.72, tr]);
-      ik("LeftUpLeg", "LeftLeg", "LeftFoot", V(1.05, ank, at(1.05, 3.6)), V(0.12, 0.1, 1), FWD);
+      ik("LeftUpLeg", "LeftLeg", "LeftFoot", V(1.05, ank, at(1.05, 3.6 - near * 0.9)), V(0.12, 0.1, 1), FWD);
       foot("Left", 0, 0.12);
-      ik("RightUpLeg", "RightLeg", "RightFoot", V(-1.15, ank + 0.42, at(-1.15, 10.6)), V(-0.1, 0, 1), FWD);
+      ik("RightUpLeg", "RightLeg", "RightFoot", V(-1.15, ank + 0.42, at(-1.15, rear)), V(-0.1, 0, 1), FWD);
       foot("Right", 0.52, -0.2);
       const y = [5.6, 4.1];
       ["Left", "Right"].forEach((s, i) => {
@@ -100,6 +101,23 @@ export function poser(h) {
         ik(s + "Arm", s + "ForeArm", s + "Hand", V(x, y[i] + w * 0.04, at(x, 0.5)), V(g, -0.9, -0.25), V(g * 0.3, 0.2, -1).normalize());
         hand(s, V(-g * 0.12, 0.99, 0.1), V(cs, -0.05, sn));
         fingers(s, 0.1, 0.25, 0.12);
+      });
+    },
+    /** Pres ile kapı arasında sıkışma. gl/gr: gövdeden kapıya ve prese uzaklık (dm), k: 0..1 baskı */
+    brace(t, gl, gr, yaw = 0.22, k = 0.5) {
+      const cs = Math.cos(yaw), sn = Math.sin(yaw), sway = Math.sin(t * 3.1) * 0.16 + Math.sin(t * 17) * 0.035 * k, feet = Math.max(0.55, 1.5 - k * 0.9);
+      const look = Math.sin(t * 1.15), bend = 0.55 + k * 0.65 + 0.12 * Math.sin(t * 3.1);
+      trunk(V(sway * 0.7, -bend, -0.2), 0.05 + k * 0.05, look * 0.1, -sway * 0.12, 0.05,
+        [0.06 + 0.06 * Math.sin(t * 2.3), look > 0 ? 0.55 * look : 0.85 * look, sway * 0.35 + Math.sin(t * 29) * 0.015 * k]);
+      ik("LeftUpLeg", "LeftLeg", "LeftFoot", V(feet, ank, 0.35), V(0.55, 0, 1), FWD);
+      ik("RightUpLeg", "RightLeg", "RightFoot", V(-feet, ank, -0.3), V(-0.55, 0, 1), FWD);
+      foot("Left", 0, 0.45);
+      foot("Right", 0, -0.45);
+      [["Left", 1, gl], ["Right", -1, gr]].forEach(([s, g, d]) => {
+        const z = 1.7, x = (g * (d - 0.45) - z * sn) / cs, y = 5.1 - bend * 0.5 + g * sway * 0.7;
+        ik(s + "Arm", s + "ForeArm", s + "Hand", V(x, y, z), V(g * 0.25, -1, -0.1), V(g * 0.3, 0.2, -1).normalize());
+        hand(s, V(0, 0.98, 0.18), V(g * cs, 0, g * sn));
+        fingers(s, 0.12, 0.2, 0.16);
       });
     },
     /** Rahat duruş; cheer 0..1 yumruk kaldırır */

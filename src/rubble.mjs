@@ -1,46 +1,76 @@
-// Moloz: iki katmanlı, çarpışmalı 2B tanecik fiziği (konum tabanlı).
-export const MAX = 432;
-const SLAB = 1.45, CHUTE_L = -0.8, CHUTE_R = 3.42, WALL = 3.06, CELL = 0.5, GW = 18, GH = 34;
+// Tehdit yığını: iki katmanlı, çarpışmalı 2B fizik (konum tabanlı).
+// Kaya, canavar ve örümcek tek gövde; yılan ise birbirine bağlı boğumlardan oluşur.
+export const MAX = 432, SEG = 14, SNAKES = 30;
+const SLAB = 1.45, CHUTE_L = -0.8, CHUTE_R = 3.42, WALL = 3.06, CELL = 0.5, GW = 18, GH = 34, LINK = 0.185;
+const KIND = {
+  rock: { r: [0.135, 0.095], cap: 432, gx: 0.375, gy: 0.345, g: 17, z: 0.09 },
+  snake: { r: [0.14, 0.03], cap: 420, gx: 0, gy: 0.29, g: 15, z: 0.05 },
+  beast: { r: [0.29, 0.11], cap: 150, gx: 0.74, gy: 0.68, g: 17, z: 0.08 },
+  spider: { r: [0.26, 0.07], cap: 170, gx: 0.6, gy: 0.56, g: 15, z: 0.09 },
+};
+/** Boğum dizini: yılan s, boğum j. Çift/tek dizin katmanı belirler. */
+export const seg = (s, j) => (s & 1) + 2 * ((s >> 1) * SEG + j);
 export class Rubble {
   constructor() {
     const f = () => new Float32Array(MAX);
-    Object.assign(this, { x: f(), y: f(), ox: f(), oy: f(), vx: f(), vy: f(), r: f(), rot: f(), spin: f(), z: f() });
+    Object.assign(this, { x: f(), y: f(), ox: f(), oy: f(), vx: f(), vy: f(), r: f(), rot: f(), spin: f(), z: f(), ph: f() });
     this.on = new Uint8Array(MAX);
     this.head = new Int16Array(GW * GH);
     this.next = new Int16Array(MAX);
     this.heights = new Float32Array(6).fill(7);
     this.feed = true;
-    this.acc = 0;
-    for (let i = 0; i < MAX; i++) this.r[i] = 0.135 + 0.095 * Math.random() ** 1.4;
+    this.acc = this.time = 0;
+    this.kind = "rock";
   }
-  reset() {
+  reset(kind = "rock") {
+    const K = (this.K = KIND[kind]);
+    this.kind = kind;
     this.on.fill(0);
     this.feed = true;
     this.vx.fill(0);
     this.vy.fill(0);
-    let i = 0;
-    for (const layer of [0, 1])
-      for (let y = 1.86; y < 5.7; y += 0.345)
-        for (let x = CHUTE_L + 0.24; x < CHUTE_R - 0.2; x += 0.375) {
-          i = this.free(layer);
-          if (i < 0) break;
-          this.place(i, x + Math.random() * 0.06, y + Math.random() * 0.05);
-        }
-    for (let k = 0; k < 70; k++) this.step(1 / 60);
+    for (let i = 0; i < MAX; i++) {
+      this.r[i] = K.r[0] + K.r[1] * Math.random() ** 1.4;
+      this.ph[i] = Math.random() * 6.28;
+    }
+    if (kind === "snake") for (let s = 0; s < SNAKES; s++) this.placeSnake(s, 1.84 + (s >> 1) * K.gy, (s >> 1) % 2 ^ (s & 1));
+    else
+      for (const layer of [0, 1])
+        for (let y = 1.7 + K.r[0] + 0.03, row = 0; y < 5.8; y += K.gy, row++)
+          for (let x = CHUTE_L + K.r[0] + 0.1 + (row % 2) * K.gx * 0.3; x < CHUTE_R - K.r[0]; x += K.gx) {
+            const i = this.free(layer);
+            if (i >= 0) this.place(i, x + Math.random() * 0.05, y + Math.random() * 0.04);
+          }
+    for (let k = 0; k < 80; k++) this.step(1 / 60);
   }
   free(layer) {
-    for (let i = layer; i < MAX; i += 2) if (!this.on[i]) return i;
+    for (let i = layer; i < this.K.cap; i += 2) if (!this.on[i]) return i;
     return -1;
   }
   place(i, x, y) {
     this.on[i] = 1;
-    this.x[i] = x;
-    this.y[i] = y;
+    this.x[i] = this.ox[i] = x;
+    this.y[i] = this.oy[i] = y;
     this.vx[i] = 0;
     this.vy[i] = -1;
     this.spin[i] = 0;
-    this.rot[i] = Math.random() * 6.28;
-    this.z[i] = (i & 1 ? 0.1 : -0.24) + Math.random() * 0.09;
+    this.rot[i] = this.kind === "beast" ? (Math.random() - 0.5) * 0.6 : Math.random() * 6.28;
+    this.z[i] = (i & 1 ? 0.1 : -0.24) + Math.random() * this.K.z;
+  }
+  placeSnake(s, y, flip) {
+    const len = SEG * LINK, x0 = CHUTE_L + 0.2 + Math.random() * (CHUTE_R - CHUTE_L - len - 0.4);
+    for (let j = 0; j < SEG; j++) this.place(seg(s, j), x0 + (flip ? SEG - 1 - j : j) * LINK, y + Math.sin(j * 0.9 + s) * 0.03);
+  }
+  /** Patlama itkisi */
+  kick(x, y, radius, power) {
+    for (let i = 0; i < MAX; i++) {
+      if (!this.on[i]) continue;
+      const dx = this.x[i] - x, dy = this.y[i] - y, d = Math.hypot(dx, dy) || 0.01;
+      if (d > radius) continue;
+      const k = (power * (1 - d / radius)) / d;
+      this.vx[i] += dx * k;
+      this.vy[i] += dy * k + power * 0.2;
+    }
   }
   update(dt) {
     this.acc = Math.min(this.acc + dt, 0.05);
@@ -49,26 +79,89 @@ export class Rubble {
       this.acc -= 1 / 120;
     }
   }
-  step(dt) {
-    const { x, y, ox, oy, vx, vy, r, on } = this;
-    if (this.feed)
+  spawn() {
+    const { on, x, y, r } = this;
+    if (this.kind === "snake") {
       for (const layer of [0, 1]) {
-        const px = CHUTE_L + 0.3 + Math.random() * (CHUTE_R - CHUTE_L - 0.6);
-        let ok = true;
-        for (let i = layer; i < MAX; i += 2) if (on[i] && y[i] > 5.55 && Math.abs(x[i] - px) < 0.44) { ok = false; break; }
-        const i = ok ? this.free(layer) : -1;
-        if (i >= 0) this.place(i, px, 6.05);
+        let free = -1, busy = false;
+        for (let s = layer; s < SNAKES; s += 2) {
+          if (!on[seg(s, 0)]) free = s;
+          else for (let j = 0; j < SEG; j++) if (y[seg(s, j)] > 5.75) busy = true;
+        }
+        if (free >= 0 && !busy) this.placeSnake(free, 6.1, Math.random() < 0.5);
       }
+      return;
+    }
+    for (const layer of [0, 1]) {
+      const R = this.K.r[0] + this.K.r[1], px = CHUTE_L + R + Math.random() * (CHUTE_R - CHUTE_L - 2 * R);
+      let ok = true;
+      for (let i = layer; i < MAX; i += 2) if (on[i] && y[i] > 5.75 - R && Math.abs(x[i] - px) < r[i] + R) { ok = false; break; }
+      const i = ok ? this.free(layer) : -1;
+      if (i >= 0) this.place(i, px, 5.8 + R);
+    }
+  }
+  /** Canlıların kendi hareketi */
+  crawl(dt) {
+    const { x, y, vx, vy, on, ph, kind, time: t } = this;
+    if (kind === "snake") {
+      for (let s = 0; s < SNAKES; s++) {
+        const h = seg(s, 0);
+        if (!on[h]) continue;
+        const a = Math.sin(t * 0.7 + ph[h]) * 3.6 + Math.sin(t * 0.31 + s) * 2;
+        vx[h] += Math.cos(a) * 34 * dt;
+        vy[h] += (Math.sin(a) * 26 + 16) * dt;
+        for (let j = 1; j < SEG - 1; j++) {
+          const i = seg(s, j), p = seg(s, j - 1), q = seg(s, j + 1), dx = x[p] - x[q], dy = y[p] - y[q], d = Math.hypot(dx, dy) || 1, w = Math.sin(t * 5.5 - j * 0.85 + ph[h]) * 15 * dt;
+          vx[i] += (-dy / d) * w + (dx / d) * 5 * dt;
+          vy[i] += (dx / d) * w + (dy / d) * 5 * dt;
+        }
+      }
+    } else if (kind === "spider")
+      for (let i = 0; i < MAX; i++) {
+        if (!on[i]) continue;
+        const go = Math.sin(t * 1.3 + ph[i] * 3) > 0.1 ? 30 : 3, a = this.rot[i];
+        vx[i] += -Math.sin(a) * go * dt;
+        vy[i] += Math.cos(a) * go * 0.7 * dt;
+        this.rot[i] += Math.sin(t * 0.9 + ph[i] * 5) * 1.6 * dt;
+      }
+    else if (kind === "beast")
+      for (let i = 0; i < MAX; i++) {
+        if (!on[i]) continue;
+        const k = Math.max(0, Math.sin(t * 2.3 + ph[i]) - 0.93) * 900 * dt;
+        vy[i] += k;
+        vx[i] += Math.sin(ph[i] * 7 + t) * k * 0.6;
+      }
+  }
+  step(dt) {
+    const { x, y, ox, oy, vx, vy, r, on, kind } = this, snake = kind === "snake";
+    this.time += dt;
+    if (this.feed) this.spawn();
+    this.crawl(dt);
     for (let i = 0; i < MAX; i++) {
       if (!on[i]) continue;
-      vy[i] -= 17 * dt;
+      vy[i] -= this.K.g * dt;
       ox[i] = x[i];
       oy[i] = y[i];
       x[i] += vx[i] * dt;
       y[i] += vy[i] * dt;
-      if (y[i] < -8.6) on[i] = 0;
+      if (y[i] < -8.7) {
+        if (snake) y[i] = -8.7;
+        else on[i] = 0;
+      }
     }
+    if (snake)
+      for (let s = 0; s < SNAKES; s++) {
+        let out = true;
+        for (let j = 0; j < SEG; j++) if (y[seg(s, j)] > -8.3) out = false;
+        if (out) for (let j = 0; j < SEG; j++) on[seg(s, j)] = 0;
+      }
     for (let it = 0; it < 3; it++) {
+      if (snake)
+        for (let s = 0; s < SNAKES; s++) {
+          if (!on[seg(s, 0)]) continue;
+          for (let j = 1; j < SEG; j++) this.link(seg(s, j - 1), seg(s, j), LINK, 1);
+          for (let j = 2; j < SEG; j++) this.link(seg(s, j - 2), seg(s, j), LINK * 1.6, 0);
+        }
       this.head.fill(-1);
       for (let i = 0; i < MAX; i++) {
         if (!on[i]) continue;
@@ -78,13 +171,15 @@ export class Rubble {
           for (let gx = Math.max(0, cx - 1); gx <= Math.min(GW - 1, cx + 1); gx++)
             for (let j = this.head[gy * GW + gx]; j >= 0; j = this.next[j]) {
               if ((i ^ j) & 1) continue;
+              // aynı yılanın komşu boğumları çarpışmaz
+              if (snake && i - j <= 4 && ((i >> 1) / SEG | 0) === ((j >> 1) / SEG | 0)) continue;
               const dx = x[i] - x[j], dy = y[i] - y[j], m = r[i] + r[j], d2 = dx * dx + dy * dy;
               if (d2 >= m * m || d2 < 1e-9) continue;
               const d = Math.sqrt(d2), k = ((m - d) * 0.42) / d;
               x[i] += dx * k; y[i] += dy * k;
               x[j] -= dx * k; y[j] -= dy * k;
               // yüzey sürtünmesi: teğetsel kaymayı azalt
-              const tx = -dy / d, ty = dx / d, s = ((x[i] - ox[i] - x[j] + ox[j]) * tx + (y[i] - oy[i] - y[j] + oy[j]) * ty) * 0.14;
+              const tx = -dy / d, ty = dx / d, s = ((x[i] - ox[i] - x[j] + ox[j]) * tx + (y[i] - oy[i] - y[j] + oy[j]) * ty) * (snake ? 0.03 : 0.14);
               x[i] -= tx * s; y[i] -= ty * s;
               x[j] += tx * s; y[j] += ty * s;
             }
@@ -96,16 +191,28 @@ export class Rubble {
     for (let i = 0; i < MAX; i++) {
       if (!on[i]) continue;
       this.bounds(i);
-      vx[i] = Math.max(-9, Math.min(9, ((x[i] - ox[i]) / dt) * 0.994));
-      vy[i] = Math.max(-15, Math.min(4, ((y[i] - oy[i]) / dt) * 0.997));
-      if (vx[i] * vx[i] + vy[i] * vy[i] < 0.03) {
-        vx[i] *= 0.6;
-        vy[i] *= 0.6;
-        this.spin[i] *= 0.8;
+      vx[i] = Math.max(-9, Math.min(9, ((x[i] - ox[i]) / dt) * (snake ? 0.98 : 0.994)));
+      vy[i] = Math.max(-15, Math.min(6, ((y[i] - oy[i]) / dt) * 0.997));
+      if (kind === "rock") {
+        if (vx[i] * vx[i] + vy[i] * vy[i] < 0.03) {
+          vx[i] *= 0.6;
+          vy[i] *= 0.6;
+          this.spin[i] *= 0.8;
+        }
+        this.spin[i] += ((-vx[i] / r[i]) * 0.75 - this.spin[i]) * 0.08;
+        this.rot[i] += this.spin[i] * dt;
+      } else if (kind === "beast") {
+        const want = Math.max(-0.7, Math.min(0.7, -vx[i] * 0.25)) + Math.sin(this.time * 1.7 + this.ph[i]) * 0.13;
+        this.rot[i] += (want - this.rot[i]) * 0.05;
       }
-      this.spin[i] += ((-vx[i] / r[i]) * 0.75 - this.spin[i]) * 0.08;
-      this.rot[i] += this.spin[i] * dt;
     }
+  }
+  link(i, j, len, both) {
+    const { x, y } = this, dx = x[j] - x[i], dy = y[j] - y[i], d = Math.hypot(dx, dy) || 1e-4;
+    if (!both && d >= len) return;
+    const k = ((d - len) * (both ? 0.5 : 0.18)) / d;
+    x[i] += dx * k; y[i] += dy * k;
+    x[j] -= dx * k; y[j] -= dy * k;
   }
   bounds(i) {
     const { x, y, r } = this, R = r[i];
