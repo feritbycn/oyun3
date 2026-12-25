@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<title>Derinlik</title>
+<style>
+  :root { --amber: #ffb52e; --ink: #14110e; --bone: #f3ece1; --mute: #b5a999; --panel: rgba(22, 19, 16, 0.86); --line: rgba(243, 236, 225, 0.14); }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: #0b0a09; color: var(--bone); font: 500 16px/1.4 "Roboto", system-ui, sans-serif; display: grid; place-items: center; height: 100dvh; overflow: hidden; }
+  main { position: relative; width: min(100vw, 53dvh); height: min(100dvh, calc(min(100vw, 53dvh) / 0.45)); overflow: hidden; container-type: inline-size; }
+  canvas { width: 100%; height: 100%; display: block; }
+  main::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 75% at 50% 48%, transparent 58%, rgba(5, 4, 3, 0.62)); }
+  main.danger::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; box-shadow: inset 0 0 22cqw rgba(226, 44, 20, 0.6); animation: alarm 1s ease-in-out infinite alternate; }
+  @keyframes alarm { from { opacity: 0.25; } }
+  header, footer { position: absolute; z-index: 2; left: 4cqw; right: 4cqw; display: flex; align-items: center; justify-content: space-between; transition: opacity 0.35s; }
+  .menu header, .menu footer { opacity: 0; pointer-events: none; }
+  header { top: max(3.2cqw, env(safe-area-inset-top)); gap: 3cqw; }
+  .cell { flex: 1; line-height: 1.15; font-size: 4.3cqw; font-weight: 700; text-shadow: 0 1px 6px #000; }
+  .cell span { display: block; font-size: 3.1cqw; font-weight: 500; color: #d8cdbd; }
+  #clock { position: relative; padding: 1.1cqw 5cqw 1.9cqw; border-radius: 3.4cqw; background: var(--panel); border: 1px solid var(--line); overflow: hidden; text-align: center; }
+  #time { font-size: 7.6cqw; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .danger #time { color: #ff7a5c; }
+  #meter { position: absolute; left: 0; right: 0; bottom: 0; height: 0.9cqw; background: var(--amber); transform-origin: left; }
+  .danger #meter { background: #ff5334; }
+  .right { display: flex; justify-content: flex-end; align-items: center; gap: 2.6cqw; }
+  #goal { display: flex; gap: 1.2cqw; }
+  #goal i { width: 2.3cqw; height: 5.4cqw; border-radius: 0.8cqw; background: rgba(12, 10, 8, 0.75); border: 1px solid rgba(255, 181, 46, 0.6); }
+  #goal i.on { background: var(--amber); box-shadow: 0 0 3cqw var(--amber); }
+  button { font: 700 4.3cqw/1.2 "Roboto", system-ui, sans-serif; color: var(--bone); background: rgba(243, 236, 225, 0.09); border: 1px solid var(--line); border-radius: 3.2cqw; padding: 3.7cqw; cursor: pointer; transition: transform 0.1s; }
+  button:active { transform: scale(0.96); }
+  button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  button:disabled { opacity: 0.35; }
+  button svg { width: 6cqw; height: 6cqw; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  header button, footer button { background: var(--panel); min-width: 12.5cqw; min-height: 12.5cqw; display: grid; place-items: center; padding: 0; }
+  footer { bottom: max(3.2cqw, env(safe-area-inset-bottom)); gap: 2.4cqw; }
+  #tip { flex: 1; font-size: 3.7cqw; line-height: 1.3; text-shadow: 0 1px 5px #000, 0 0 12px #000; }
+  #blast { position: relative; color: var(--amber); }
+  #blast b { position: absolute; top: -1.6cqw; right: -1.2cqw; min-width: 5.6cqw; padding: 0.5cqw 1.2cqw; border-radius: 3cqw; background: var(--amber); color: var(--ink); font-size: 3.5cqw; }
+  #dialog { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: rgba(8, 7, 6, 0.68); }
+  #dialog.low { place-items: end center; background: linear-gradient(transparent 42%, rgba(9, 8, 7, 0.94) 66%); }
+  #dialog:empty { display: none; }
+  article { width: 90%; padding: 6cqw; background: var(--panel); border: 1px solid var(--line); border-radius: 5cqw; }
+  .low article { width: 100%; padding: 0 6.5cqw max(7cqw, env(safe-area-inset-bottom)); background: none; border: 0; }
+  small { font-size: 3.7cqw; font-weight: 600; color: var(--amber); }
+  small span { color: var(--mute); margin-left: 1.6cqw; }
+  h1 { font-size: 10cqw; line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; margin: 1.6cqw 0 2.6cqw; text-wrap: balance; }
+  p { margin: 0 0 4.6cqw; font-size: 4.1cqw; line-height: 1.48; color: #dccfbe; font-weight: 400; }
+  article > button { width: 100%; margin-top: 2.4cqw; }
+  .go { background: var(--amber); color: var(--ink); border-color: transparent; }
+  .done { color: var(--amber); border-color: rgba(255, 181, 46, 0.45); }
+  section { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.8cqw; margin-bottom: 2cqw; }
+  section button { padding: 3cqw 0; }
+  #flash { position: absolute; z-index: 2; top: 60%; left: 50%; transform: translate(-50%, -50%); background: var(--panel); border: 1px solid var(--line); padding: 2.4cqw 5cqw; border-radius: 6cqw; white-space: nowrap; color: #ffd68a; font-size: 4cqw; font-weight: 700; pointer-events: none; }
+  #flash:empty { display: none; }
+  #loading { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; background: #0b0a09; color: var(--mute); padding: 8cqw; text-align: center; }
+  @media (prefers-reduced-motion: reduce) { main.danger::before { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <canvas></canvas>
+  <header>
+    <div class="cell"><span id="area"></span><b id="level"></b></div>
+    <div id="clock"><div id="time"></div><div id="meter"></div></div>
+    <div class="cell right">
+      <div id="goal" role="img"></div>
+      <button id="pause" aria-label="Duraklat"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" /></svg></button>
+    </div>
+  </header>
+  <div id="flash" role="status"></div>
+  <footer>
+    <div id="tip"></div>
+    <button id="hint" aria-label="İpucu"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.7.6 1 1.300 1.100 2.400h5.400c.1-1.100.400-1.800 1.100-2.400A6 6 0 0 0 12 3z" /></svg></button>
+    <button id="blast" aria-label="Kazma: seçili satırı kır"><svg viewBox="0 0 24 24"><path d="M4 20 14.500 9.500M5 7c4-4 10-4 14 0 1.500 1.500 2.200 3.500 2 6-1.500-3-4-5.500-7-7-3-1.200-6-.500-9 1z" /></svg><b></b></button>
+  </footer>
+  <div id="dialog"></div>
+  <div id="loading">Yükleniyor</div>
+</main>
+<script src="game.js"></script>
+</body>
+</html>

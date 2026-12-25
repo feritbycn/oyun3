@@ -1,0 +1,14 @@
+{
+  "name": "derinlik",
+  "private": true,
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "prettier": "^3.10.3",
+    "three": "^0.160.0"
+  },
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --outfile=app/src/main/assets/game.js --loader:.bin=binary --loader:.jpg=dataurl --loader:.webp=dataurl",
+    "test": "node test.mjs"
+  },
+  "version": "2.0.0"
+}

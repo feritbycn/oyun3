@@ -1,0 +1,128 @@
+import * as T from "three";
+const V = (x, y, z) => new T.Vector3(x, y, z),
+  Q = () => new T.Quaternion(),
+  UP = V(0, 1, 0);
+/** Kemikleri dünya yönleriyle yöneten duruş sistemi (yerel birim: desimetre, yüz +z). */
+export function poser(h) {
+  const B = h.bones, rest = {}, wq = {};
+  for (const n in B) rest[n] = B[n].userData;
+  const basis = (d, n) => {
+    const y = d.clone().normalize(), x = V().crossVectors(y, n).normalize(), z = V().crossVectors(x, y);
+    return Q().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z));
+  };
+  const palm = {};
+  for (const s of ["Left", "Right"]) {
+    const o = rest[s + "Hand"].head, sg = s === "Left" ? 1 : -1,
+      a = rest[s + "HandIndex1"].head.clone().sub(o), b = rest[s + "HandPinky1"].head.clone().sub(o),
+      n = V().crossVectors(a, b).normalize(), d = rest[s + "HandMiddle1"].head.clone().sub(o).normalize();
+    if (n.dot(V(-sg, -1, 0)) < 0) n.negate();
+    palm[s] = { d, n, q: basis(d, n).invert(), ax: V().crossVectors(d, n).normalize() };
+    const th = rest[s + "HandThumb3"].head.clone().sub(rest[s + "HandThumb1"].head);
+    palm[s].thumb = d.clone().multiplyScalar(Math.sign(V().crossVectors(d, th).dot(n)) || 1);
+  }
+  const setW = (n, q) => {
+    wq[n] = q;
+    const p = B[n].parent, pq = (p && wq[p.name]) || Q();
+    B[n].quaternion.copy(pq.clone().invert().multiply(q));
+  };
+  const eul = (x, y, z) => Q().setFromEuler(new T.Euler(x, y, z, "YXZ"));
+  const jointPos = (n) => {
+    // kemiğin yerel uzaydaki güncel konumu
+    const chain = [];
+    for (let o = B[n]; o && o.isBone; o = o.parent) chain.unshift(o);
+    const p = V(), q = Q();
+    for (const o of chain) {
+      p.add(o.position.clone().applyQuaternion(q));
+      q.multiply(o.quaternion);
+    }
+    return p;
+  };
+  const from = (a, b, twist) => {
+    const q = Q().setFromUnitVectors(a.clone().normalize(), b.clone().normalize());
+    return twist ? Q().setFromAxisAngle(b.clone().normalize(), twist).multiply(q) : q;
+  };
+  function ik(up, lo, end, target, pole, hinge) {
+    const a = jointPos(up), l1 = rest[lo].head.distanceTo(rest[up].head), l2 = rest[end].head.distanceTo(rest[lo].head);
+    const d = target.clone().sub(a);
+    const len = Math.min(d.length(), (l1 + l2) * 0.995);
+    d.normalize();
+    const c = (l1 * l1 + len * len - l2 * l2) / (2 * l1 * len), k = Math.acos(Math.max(-1, Math.min(1, c)));
+    const side = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
+    const u = d.clone().multiplyScalar(Math.cos(k)).addScaledVector(side, Math.sin(k));
+    const elbow = a.clone().addScaledVector(u, l1), f = a.clone().addScaledVector(d, len).sub(elbow).normalize();
+    // menteşe yönü: dinlenme halindeki "ön" ekseni kutba bakar
+    const orient = (n, dirRest, dir) => basis(dir, side).multiply(basis(dirRest, hinge).invert());
+    setW(up, orient(up, rest[lo].head.clone().sub(rest[up].head), u));
+    setW(lo, orient(lo, rest[end].head.clone().sub(rest[lo].head), f));
+  }
+  const hand = (s, d, n) => setW(s + "Hand", basis(d, n).multiply(palm[s].q));
+  function fingers(s, curl, thumb = curl * 0.5, spread = 0) {
+    const ax = palm[s].ax;
+    ["Index", "Middle", "Ring", "Pinky"].forEach((f, k) => {
+      for (let j = 1; j < 4; j++) {
+        const q = Q().setFromAxisAngle(ax, curl * (j === 1 ? 0.8 : 1));
+        if (j === 1 && spread) q.premultiply(Q().setFromAxisAngle(palm[s].n, (k - 1.4) * spread * (s === "Left" ? 1 : -1)));
+        B[`${s}Hand${f}${j}`].quaternion.copy(q);
+      }
+    });
+    for (let j = 1; j < 4; j++) B[`${s}HandThumb${j}`].quaternion.setFromAxisAngle(palm[s].thumb, thumb * (j === 1 ? 0.9 : 0.5));
+  }
+  const foot = (s, pitch, yaw = 0) => {
+    setW(s + "Foot", eul(pitch, yaw, 0));
+    if (B[s + "ToeBase"]) setW(s + "ToeBase", eul(Math.min(pitch, 0.15) * 0.6, yaw, 0));
+  };
+  const hips = rest.Hips.head, ank = rest.LeftFoot.head.y;
+  function trunk(pos, lean, twist = 0, roll = 0, neck = 0, headQ = [0, 0, 0]) {
+    B.Hips.position.copy(hips).add(pos);
+    setW("Hips", eul(lean * 0.45, twist * -0.3, roll));
+    setW("Spine", eul(lean * 0.7, 0, roll * 0.4));
+    setW("Spine1", eul(lean * 0.9, twist * 0.4, 0));
+    setW("Spine2", eul(lean, twist * 0.8, -roll * 0.4));
+    setW("Neck", eul(lean * 0.6 + neck, headQ[1] * 0.4, 0));
+    setW("Head", eul(...headQ));
+    for (const s of ["Left", "Right"]) setW(s + "Shoulder", wq.Spine2.clone());
+  }
+  const FWD = V(0, 0, 1);
+  const api = {
+    /** Kapıya yaslanıp itme. D: kapı yüzeyinin dünyadaki +x uzaklığı (dm), yaw: gövde dönüşü */
+    push(t, D = 6.6, yaw = 1.22, strain = 0.5, look = 0) {
+      const cs = Math.cos(yaw), sn = Math.sin(yaw), at = (x, d) => (D - d - x * cs) / sn;
+      const w = Math.sin(t * 1.9) * 0.5 + Math.sin(t * 5.3) * 0.12 * strain, tr = Math.sin(t * 31) * 0.012 * strain;
+      trunk(V(0.1, -1.1 + w * 0.1, at(0, 5.9) + w * 0.16), 0.46 + w * 0.03, 0.12, 0.02, -0.1,
+        [0.14 + 0.05 * Math.sin(t * 1.3) - look * 0.12, -0.08 - look * 0.72, tr]);
+      ik("LeftUpLeg", "LeftLeg", "LeftFoot", V(1.05, ank, at(1.05, 3.6)), V(0.12, 0.1, 1), FWD);
+      foot("Left", 0, 0.12);
+      ik("RightUpLeg", "RightLeg", "RightFoot", V(-1.15, ank + 0.42, at(-1.15, 10.6)), V(-0.1, 0, 1), FWD);
+      foot("Right", 0.52, -0.2);
+      const y = [5.6, 4.1];
+      ["Left", "Right"].forEach((s, i) => {
+        const g = i ? -1 : 1, x = g * 1.6;
+        ik(s + "Arm", s + "ForeArm", s + "Hand", V(x, y[i] + w * 0.04, at(x, 0.5)), V(g, -0.9, -0.25), V(g * 0.3, 0.2, -1).normalize());
+        hand(s, V(-g * 0.12, 0.99, 0.1), V(cs, -0.05, sn));
+        fingers(s, 0.1, 0.25, 0.12);
+      });
+    },
+    /** Rahat duruş; cheer 0..1 yumruk kaldırır */
+    stand(t, cheer = 0) {
+      const b = Math.sin(t * 1.8);
+      trunk(V(0.15, -0.12 + b * 0.02 + cheer * Math.abs(Math.sin(t * 5)) * 0.12, 0), 0.03 - cheer * 0.06, 0.1, 0.03, 0, [0.02 - cheer * 0.12, -0.12 + 0.1 * Math.sin(t * 0.7), 0.03]);
+      ik("LeftUpLeg", "LeftLeg", "LeftFoot", V(1.25, ank, 0.25), V(0.25, 0, 1), FWD);
+      ik("RightUpLeg", "RightLeg", "RightFoot", V(-1.15, ank, -0.35), V(-0.3, 0, 1), FWD);
+      foot("Left", 0, 0.3);
+      foot("Right", 0, -0.35);
+      const down = (s, g) => {
+        ik(s + "Arm", s + "ForeArm", s + "Hand", V(g * 2.75, 0.75 + b * 0.04, 1.0), V(g * 0.7, 0, -1), V(g * 0.3, 0.2, -1).normalize());
+        hand(s, V(-0.1 * g, -1, 0.25), V(-g, 0, 0.1));
+        fingers(s, 0.45, 0.3);
+      };
+      down("Left", 1);
+      if (cheer > 0) {
+        const sh = jointPos("RightArm"), k = Math.sin(t * 5) * 0.25;
+        ik("RightArm", "RightForeArm", "RightHand", V(sh.x - 1.9, sh.y + 3.3 + k, sh.z + 1.3), V(-1, -0.7, 0.1), V(-0.3, 0.2, -1).normalize());
+        hand("Right", V(0.15, 1, 0.05), V(0.2, 0, 1));
+        fingers("Right", 1.4, 1.1);
+      } else down("Right", -1);
+    },
+  };
+  return api;
+}
