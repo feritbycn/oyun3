@@ -16,7 +16,7 @@ Türkçe, dikey ekranlı, çevrimdışı bir eşleştirme ve kurtarma oyunu. 30 
 ## 2.1 ile gelenler
 
 - Bölümler sırayla dört tehditle gelir: göçük, yılan yuvası, canavar ini, örümcek istilası.
-- Süre azaldıkça pres ilerler; madenci önce kapıyı iter, sonra iki duvar arasında sıkışır.
+- Süre azaldıkça pres ilerler; madenci önce kapıyı iter, sonra iki duvar arasında sıkışır. Süre biterse pres kapanır ve madenci ölür (2.2).
 - Kutusuz mücevherler, bomba, roket ve renk küresi; ışıma, şok dalgası ve kombo efektleri.
 - Süre, renk ve hedef sayıları güçlere göre yeniden dengelendi.
 

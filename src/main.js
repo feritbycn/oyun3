@@ -404,6 +404,7 @@ function start(k, intro = false) {
   heights(true);
   pending = null;
   brace = false;
+  helmetOn(true);
   fx.clear();
   const th = threat();
   rubble.reset(th.kind);
@@ -609,42 +610,119 @@ window.onkeydown = (e) => {
   if (e.key === "Escape") status === "pause" ? resume() : pause();
 };
 
+/* ---------- ölüm ---------- */
+let loose = null;
+/** Baret baştan fırlar, yere düşüp yuvarlanır. */
+function dropHelmet() {
+  const [c] = hero.meta.helmet, head = hero.bones.Head, own = hero.meshes.helmet;
+  if (!loose) {
+    const g = new T.Group(), shell = new T.Mesh(own.geometry, own.material), at = head.userData.head;
+    shell.position.set(-c[0], -c[1], -c[2]);
+    shell.castShadow = true;
+    g.add(shell);
+    for (const part of [hero.lamp, hero.band]) {
+      const o = part.clone();
+      o.position.add(at).sub(new T.Vector3(...c));
+      g.add(o);
+    }
+    g.scale.setScalar(S);
+    scene.add(g);
+    loose = { g, vx: 0, vy: 0, spin: 0 };
+  }
+  hero.root.updateMatrixWorld(true);
+  const p = new T.Vector3(...c).sub(head.userData.head).applyMatrix4(head.matrixWorld);
+  loose.g.position.copy(p).setZ(0.75);
+  head.getWorldQuaternion(loose.g.quaternion);
+  Object.assign(loose, { vx: -1.1, vy: 3.4, spin: 5.5 });
+  helmetOn(false);
+}
+function helmetOn(on) {
+  hero.meshes.helmet.visible = hero.lamp.visible = hero.band.visible = on;
+  if (loose) loose.g.visible = !on;
+}
+const axisZ = new T.Vector3(0, 0, 1), upright = new T.Quaternion().setFromEuler(new T.Euler(0.12, 0.9, -0.1));
+function rollHelmet(dt) {
+  if (!loose?.g.visible) return;
+  const p = loose.g.position, ground = FLOOR + 0.04;
+  loose.vy -= 11 * dt;
+  p.x += loose.vx * dt;
+  p.y += loose.vy * dt;
+  if (p.y < ground) {
+    p.y = ground;
+    loose.vy = Math.abs(loose.vy) > 0.8 ? -loose.vy * 0.36 : 0;
+    loose.vx *= 0.7;
+    loose.spin *= 0.6;
+    loose.g.quaternion.slerp(upright, 1 - Math.exp(-7 * dt));
+  }
+  if (p.x < -3.2) loose.vx = Math.abs(loose.vx);
+  loose.g.rotateOnWorldAxis(axisZ, loose.spin * dt);
+}
+function die() {
+  status = "dying";
+  elapsed = 0;
+  pending = null;
+  gesture = null;
+  resetPick();
+  flash("");
+}
+function dying(dt) {
+  const was = elapsed, hit = (at) => was < at && elapsed >= at;
+  elapsed += dt;
+  if (hit(0.3)) {
+    shake = 0.75;
+    $("hit").classList.remove("on");
+    void $("hit").offsetWidth;
+    $("hit").classList.add("on");
+    dropHelmet();
+    for (let i = 0; i < 9; i++) fx.smoke(-2.4 + Math.random() * 1.2, 1.9 + Math.random() * 2.6, 1.3, 0.9 + Math.random() * 0.6);
+    fx.add("ring", -1.75, 3.2, { color: 0xffd9a8, from: 0.5, to: 4, life: 0.5 });
+  }
+  if (hit(HOLD + 1.05)) {
+    shake = Math.max(shake, 0.16);
+    for (let i = 0; i < 5; i++) fx.smoke(-2.5 + Math.random() * 1.2, FLOOR + 0.1, 0.9, 1.1);
+  }
+  if (elapsed > 3.4 && status === "dying") {
+    status = "lost";
+    panel("Madenci öldü", "Süre bitti, pres kapandı. Kombolar presi geri iter; roket, bomba ve renk küresi zaman kazandırır.", [
+      ["Tekrar dene", () => start(n)],
+      ["Bölümler", levels],
+    ], "low");
+  }
+}
+
 /* ---------- döngü ---------- */
 const ease = (x) => ((x = Math.min(1, Math.max(0, x))), x * x * (3 - 2 * x)),
   mat4 = new T.Matrix4(), q1 = new T.Quaternion(), e1 = new T.Euler(), v1 = new T.Vector3(), s1 = new T.Vector3(),
   zero = new T.Matrix4().makeScale(0, 0, 0);
-let zoom = 0, tightness = 0, yaw = YAW, blend = 0, lookT = 0, wasPush = true;
+let zoom = 0, tightness = 0, dark = 0, act = "", yaw = YAW, blend = 0, lookT = 0, HOLD = 1.05;
 const prevQ = new Map();
 function animateHero(dt, t) {
-  const pushing = !(status === "win" || (status === "escape" && elapsed > 1.75));
-  if (pushing !== wasPush) {
-    wasPush = pushing;
+  const dead = status === "dying" || status === "lost", pushing = !(status === "win" || (status === "escape" && elapsed > 1.75));
+  for (const k in hero.bones) prevQ.set(k, (prevQ.get(k) || new T.Quaternion()).copy(hero.bones[k].quaternion));
+  const hipOld = hero.bones.Hips.position.clone(), tip = pressX + 0.54, gap = (GATE_FACE - tip) / S;
+  brace = pushing && (brace ? gap < 9.6 : gap < 9);
+  const next = dead ? (elapsed < HOLD ? "crushed" : elapsed < HOLD + 0.8 ? "fallen" : "lying") : !pushing ? "stand" : brace ? "brace" : "push";
+  if (next !== act) {
+    act = next;
     blend = 1;
   }
-  for (const k in hero.bones) prevQ.set(k, (prevQ.get(k) || new T.Quaternion()).copy(hero.bones[k].quaternion));
-  const hipOld = hero.bones.Hips.position.clone();
-  yaw += ((pushing ? (brace ? 0.2 + 0.62 * tightness : YAW) : 0.32) - yaw) * (1 - Math.exp(-5 * dt));
+  tightness = ease((9 - gap) / 5.2);
+  const face = { crushed: 1.15, fallen: 1.1, lying: 1.28, stand: 0.32, brace: 0.2 + 0.85 * tightness, push: YAW }[act];
+  yaw += (face - yaw) * (1 - Math.exp(-5 * dt));
   hero.root.rotation.y = yaw;
-  if (pushing) {
-    const danger = 1 - remaining / cfg.time;
+  const rx = act === "brace" || act === "crushed" ? (GATE_FACE + tip) / 2 : act === "fallen" || act === "lying" ? -2.02 : -2.32;
+  hero.root.position.x += (rx - hero.root.position.x) * (1 - Math.exp((act === "crushed" ? -16 : -6) * dt));
+  const X = hero.root.position.x, danger = 1 - remaining / cfg.time;
+  if (act === "push") {
     // arada bir kameraya bakar; menüde daha uzun
     const cyc = t % 7, look = status === "ready" ? ease(cyc - 1) * ease(6 - cyc) : ease(cyc - 4.2) * ease(6.2 - cyc) * 0.8;
     lookT += (look - lookT) * (1 - Math.exp(-6 * dt));
-    const tip = pressX + 0.54, gap = (GATE_FACE - tip) / S, tight = brace ? gap < 9.2 : gap < 8.6;
-    if (tight !== brace) {
-      brace = tight;
-      blend = 1;
-    }
-    const rx = brace ? (GATE_FACE + tip) / 2 : -2.32;
-    hero.root.position.x += (rx - hero.root.position.x) * (1 - Math.exp(-6 * dt));
-    const X = hero.root.position.x;
-    tightness = ease((8.8 - gap) / 4.2);
-    if (brace) pose.brace(t * (1 + danger * 0.6), (GATE_FACE - X) / S, (X - tip) / S, yaw, tightness);
-    else pose.push(t * (1 + danger * 0.5), (GATE_FACE - X) / S, YAW, 0.4 + danger * 0.6, lookT, gap);
-  } else {
-    hero.root.position.x += (-2.32 - hero.root.position.x) * (1 - Math.exp(-3 * dt));
-    pose.stand(t, 1);
-  }
+    pose.push(t * (1 + danger * 0.5), (GATE_FACE - X) / S, YAW, 0.4 + danger * 0.6, lookT, gap);
+  } else if (act === "brace") pose.brace(t * (1 + danger * 0.6), (GATE_FACE - X) / S, (X - tip) / S, yaw, tightness);
+  else if (act === "crushed") pose.crushed(t);
+  else if (act === "fallen") pose.fallen();
+  else if (act === "lying") pose.lying();
+  else pose.stand(t, 1);
   if (blend > 0) {
     blend = Math.max(0, blend - dt * 1.4);
     const k = 1 - Math.exp(-7 * dt);
@@ -694,14 +772,12 @@ function update(dt, t) {
     } else {
       remaining = Math.max(0, remaining - dt);
       if (!remaining) {
-        status = "lost";
-        panel("Madenci sıkıştı!", "Kombolar presi geri iter. 4'lü ve 5'li eşleşmelerle roket, bomba ve renk küresi kazan.", [
-          ["Tekrar dene", () => start(n)],
-          ["Bölümler", levels],
-        ]);
+        die();
       } else if (!help.length && selected < 0 && idle > (n <= 5 ? 4 : 9)) hint();
     }
   }
+  if (status === "dying" || status === "lost") dying(dt);
+  rollHelmet(dt);
   if (status === "escape") {
     elapsed += dt;
     if (elapsed < 1.2) shake = Math.max(shake, 0.05);
@@ -711,8 +787,13 @@ function update(dt, t) {
   const freed = status === "escape" || status === "win", el = status === "win" ? 9 : freed ? elapsed : 0;
   gateMesh.position.y = 3.53 + 4 * ease((el - 1.35) / 0.9);
   const danger = 1 - remaining / cfg.time;
-  pressX += (-3.86 + ease(danger * 0.5) * 2 * 1.27 * (freed ? 1 - ease((el - 0.6) / 0.9) : 1) - pressX) * (1 - Math.exp(-5 * dt));
-  pressMesh.position.x = pressX - 1.0 * ease((el - 1.2) / 0.9) + (danger > 0.8 && !freed ? Math.sin(t * 47) * 0.008 : 0);
+  // Pres kalan süreyle birlikte yürür; süre bitince kapanır, sonra geri çekilir
+  const crush = status === "dying" || status === "lost", reach = crush ? (elapsed < HOLD ? 1.62 : 0.35) : 1.36 * danger ** 0.82 * (freed ? 1 - ease((el - 0.6) / 0.9) : 1);
+  pressX += (-3.86 + reach - pressX) * (1 - Math.exp((crush && elapsed < HOLD ? -13 : -4) * dt));
+  dark += ((crush && elapsed > 0.3 ? 1 : 0) - dark) * (1 - Math.exp(-3 * dt));
+  plateMesh.material.color.set(tints[zoneOf(n)]).multiplyScalar(1 - 0.42 * dark);
+  sun.intensity = 2.5 - 1.1 * dark;
+  pressMesh.position.x = pressX - 1.0 * ease((el - 1.2) / 0.9) + (danger > 0.6 && !freed && !crush ? Math.sin(t * 47) * 0.01 : 0);
   animateHero(dt, t);
   const seconds = Math.ceil(remaining);
   $("time").textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
@@ -800,7 +881,7 @@ function update(dt, t) {
 }
 /** Menülerde madenciye yaklaşır; oyunda tüm kuyuyu gösterir. */
 function aim(dt) {
-  const near = status === "ready" || status === "win" || status === "map" ? 1 : 0;
+  const near = status === "dying" || status === "lost" || status === "ready" || status === "win" || status === "map" ? 1 : 0;
   zoom += (near - zoom) * (1 - Math.exp(-4.5 * dt));
   if (zoom < 0.002) zoom = 0;
   shake = Math.max(0, shake - dt * 0.35);
@@ -814,7 +895,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
-  const live = status !== "pause" && status !== "lost";
+  const live = status !== "pause";
   if (!live && !dirty) return;
   if (live) update(dt, now / 1000);
   renderer.render(scene, camera);

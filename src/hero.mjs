@@ -90,5 +90,5 @@ export function buildHero(bytes, tex) {
   band.rotation.x = Math.PI / 2;
   band.position.set(...hc).sub(headAt).y += 0.12;
   bones.Head.add(band);
-  return { root, lamp, bones, meta, meshes, materials: M };
+  return { root, lamp, band, bones, meta, meshes, materials: M };
 }

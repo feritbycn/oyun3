@@ -53,6 +53,9 @@
   section button { padding: 3cqw 0; }
   #flash { position: absolute; z-index: 2; top: 60%; left: 50%; transform: translate(-50%, -50%); background: var(--panel); border: 1px solid var(--line); padding: 2.4cqw 5cqw; border-radius: 6cqw; white-space: nowrap; color: #ffd68a; font-size: 4cqw; font-weight: 700; pointer-events: none; }
   #flash:empty { display: none; }
+  #hit { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; background: radial-gradient(circle at 30% 30%, rgba(255, 70, 40, 0.75), rgba(120, 0, 0, 0.85)); }
+  #hit.on { animation: hit 0.7s ease-out; }
+  @keyframes hit { from { opacity: 1; } }
   #combo { position: absolute; z-index: 2; top: 47%; left: 50%; transform: translate(-50%, -50%); text-align: center; white-space: nowrap; pointer-events: none; opacity: 0; }
   #combo b { display: block; font-size: 14cqw; line-height: 1; font-weight: 900; letter-spacing: -0.03em; color: #fff; -webkit-text-stroke: 1.6cqw #14110e; paint-order: stroke fill; text-shadow: 0 0 7cqw var(--amber); }
   #combo span { display: inline-block; margin-top: 1.6cqw; padding: 1cqw 3.6cqw; border-radius: 5cqw; background: var(--amber); color: var(--ink); font-size: 5cqw; font-weight: 800; }
@@ -73,6 +76,7 @@
       <button id="pause" aria-label="Duraklat"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" /></svg></button>
     </div>
   </header>
+  <div id="hit" aria-hidden="true"></div>
   <div id="combo" aria-hidden="true"></div>
   <div id="flash" role="status"></div>
   <footer>

@@ -10,5 +10,5 @@
     "build": "esbuild src/main.js --bundle --minify --outfile=app/src/main/assets/game.js --loader:.bin=binary --loader:.jpg=dataurl --loader:.webp=dataurl",
     "test": "node test.mjs"
   },
-  "version": "2.1.0"
+  "version": "2.2.0"
 }

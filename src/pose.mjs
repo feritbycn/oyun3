@@ -120,6 +120,54 @@ export function poser(h) {
         fingers(s, 0.12, 0.2, 0.16);
       });
     },
+    /** Ezilme anı: gövde pres ile kapı arasında kasılır, baş geriye savrulur */
+    crushed(t) {
+      const j = Math.sin(t * 60) * 0.05;
+      trunk(V(j, -0.5, 0), -0.06, 0, j, 0, [-0.5, 0.35, 0.12]);
+      ik("LeftUpLeg", "LeftLeg", "LeftFoot", V(0.75, ank, 0.2), V(0.2, 0, 1), FWD);
+      ik("RightUpLeg", "RightLeg", "RightFoot", V(-0.75, ank, -0.2), V(-0.2, 0, 1), FWD);
+      foot("Left", 0, 0.1);
+      foot("Right", 0, -0.1);
+      [["Left", 1], ["Right", -1]].forEach(([s, g]) => {
+        ik(s + "Arm", s + "ForeArm", s + "Hand", V(g * 2.1, 6.9, 0.9), V(g, -1, -0.2), V(g * 0.3, 0.2, -1).normalize());
+        hand(s, V(0, 1, 0.1), V(0, 0, 1));
+        fingers(s, 0.5, 0.3, 0.2);
+      });
+    },
+    /** Can verme: dizlerinin üstüne yığılır, öne kapanır */
+    fallen() {
+      trunk(V(0.1, ank + 1.75 - hips.y, -1.5), 1.12, 0.12, 0.1, 0.25, [1.62, 0.3, 0.25]);
+      [["Left", 1], ["Right", -1]].forEach(([s, g]) => {
+        ik(s + "UpLeg", s + "Leg", s + "Foot", V(g * 1.05, ank + 0.15, -2.7), V(g * 0.18, -0.22, 1), FWD);
+        foot(s, 1.35, 0);
+        const sh = jointPos(s + "Arm");
+        ik(s + "Arm", s + "ForeArm", s + "Hand", V(sh.x + g * 0.9, ank - 0.35, sh.z + 0.5 + g * 0.5), V(g, 0.2, -0.3), V(g * 0.3, 0.2, -1).normalize());
+        hand(s, V(g * 0.25, -0.12, 1), V(0, 1, 0.1));
+        fingers(s, 0.4, 0.3);
+      });
+    },
+    /** Yüzükoyun, hareketsiz; yüzü kameraya dönük */
+    lying() {
+      const floor = ank - 0.75, zh = -5.4, flat = (p, r = 0) => Q().setFromAxisAngle(V(1, 0, 0), p).multiply(Q().setFromAxisAngle(UP, r));
+      B.Hips.position.set(0.1, floor + 1.25, zh);
+      setW("Hips", flat(1.5, 0.12));
+      setW("Spine", flat(1.52, 0.06));
+      setW("Spine1", flat(1.56));
+      setW("Spine2", flat(1.62, -0.08));
+      for (const s of ["Left", "Right"]) setW(s + "Shoulder", wq.Spine2.clone());
+      setW("Neck", flat(1.66, -0.5));
+      setW("Head", flat(1.62, -1.2));
+      ik("LeftUpLeg", "LeftLeg", "LeftFoot", V(1.7, floor + 0.7, zh - 5.6), V(1, -0.2, 0.3), FWD);
+      ik("RightUpLeg", "RightLeg", "RightFoot", V(-1.5, floor + 0.7, zh - 4.4), V(-1, -0.15, 0.5), FWD);
+      foot("Left", 1.45, 0.5);
+      foot("Right", 1.45, -0.7);
+      [["Left", 1, 3.6], ["Right", -1, 1.2]].forEach(([s, g, z]) => {
+        const sh = jointPos(s + "Arm");
+        ik(s + "Arm", s + "ForeArm", s + "Hand", V(g * 3.0, floor + 0.35, sh.z + z), V(g, -0.1, -0.4), V(g * 0.3, 0.2, -1).normalize());
+        hand(s, V(-g * 0.2, 0, 1), V(0, -1, 0));
+        fingers(s, 0.35, 0.3);
+      });
+    },
     /** Rahat duruş; cheer 0..1 yumruk kaldırır */
     stand(t, cheer = 0) {
       const b = Math.sin(t * 1.8);
