@@ -782,7 +782,20 @@ function update(dt, t) {
     elapsed += dt;
     if (elapsed < 1.2) shake = Math.max(shake, 0.05);
     if (Math.random() < dt * 9 && elapsed < 1.5) puff(-0.5 + Math.random() * 3.5, 1 + Math.random() * 2, 1.9, 1.1);
-    if (elapsed > 3.6) finish();
+    // Kurtuluşta kalan taşlar yukarıdan aşağıya patlar; yığın asılı kalmaz
+    let gone = false;
+    b.forEach((a, i) => {
+      if (!a || elapsed < 0.45 + (6 - Math.floor(i / 6)) * 0.1 + (i % 6) * 0.035) return;
+      burst(cellX(i), cellY(i), a.c);
+      b[i] = null;
+      gone = true;
+    });
+    if (gone) {
+      sync();
+      heights();
+      shake = Math.max(shake, 0.08);
+    }
+    if (elapsed > 3.8) finish();
   }
   const freed = status === "escape" || status === "win", el = status === "win" ? 9 : freed ? elapsed : 0;
   gateMesh.position.y = 3.53 + 4 * ease((el - 1.35) / 0.9);

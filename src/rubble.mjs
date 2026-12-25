@@ -15,6 +15,8 @@ export class Rubble {
     const f = () => new Float32Array(MAX);
     Object.assign(this, { x: f(), y: f(), ox: f(), oy: f(), vx: f(), vy: f(), r: f(), rot: f(), spin: f(), z: f(), ph: f() });
     this.on = new Uint8Array(MAX);
+    this.loose = new Uint8Array(MAX); // 1: açık sütunun ağzında ya da içinde, sıkışmadan kayar
+    this.sink = new Uint8Array(SNAKES);
     this.head = new Int16Array(GW * GH);
     this.next = new Int16Array(MAX);
     this.heights = new Float32Array(6).fill(7);
@@ -106,7 +108,7 @@ export class Rubble {
     if (kind === "snake") {
       for (let s = 0; s < SNAKES; s++) {
         const h = seg(s, 0);
-        if (!on[h]) continue;
+        if (!on[h] || this.sink[s]) continue;
         const a = Math.sin(t * 0.7 + ph[h]) * 3.6 + Math.sin(t * 0.31 + s) * 2;
         vx[h] += Math.cos(a) * 34 * dt;
         vy[h] += (Math.sin(a) * 26 + 16) * dt;
@@ -118,7 +120,7 @@ export class Rubble {
       }
     } else if (kind === "spider")
       for (let i = 0; i < MAX; i++) {
-        if (!on[i]) continue;
+        if (!on[i] || this.loose[i]) continue;
         const go = Math.sin(t * 1.3 + ph[i] * 3) > 0.1 ? 30 : 3, a = this.rot[i];
         vx[i] += -Math.sin(a) * go * dt;
         vy[i] += Math.cos(a) * go * 0.7 * dt;
@@ -132,10 +134,64 @@ export class Rubble {
         vx[i] += Math.sin(ph[i] * 7 + t) * k * 0.6;
       }
   }
+  /** Açık sütunlar çevresindekileri içine çeker; yılanlar en alttaki boğumun peşinden kayar. */
+  pull(dt) {
+    const { x, y, vx, vy, on, loose, heights } = this, open = [];
+    for (let c = 0; c < 6; c++) if (heights[c] < 0.02) open.push(c - 2.5);
+    loose.fill(0);
+    this.sink.fill(0);
+    if (!open.length) return;
+    const near = (i) => {
+      let best = open[0];
+      for (const c of open) if (Math.abs(c - x[i]) < Math.abs(best - x[i])) best = c;
+      return best;
+    };
+    if (this.kind === "snake") {
+      for (let s = 0; s < SNAKES; s++) {
+        if (!on[seg(s, 0)]) continue;
+        let low = 0;
+        for (let j = 1; j < SEG; j++) if (y[seg(s, j)] < y[seg(s, low)]) low = j;
+        const l = seg(s, low), c = near(l), inside = Math.abs(c - x[l]) < 0.5 && y[l] < SLAB + 0.35;
+        if (inside) {
+          this.sink[s] = 1;
+          vy[l] -= 60 * dt;
+          for (let j = 0; j < SEG; j++) {
+            const i = seg(s, j);
+            loose[i] = 1;
+            if (j === low) continue;
+            const q = seg(s, j < low ? j + 1 : j - 1), dx = x[q] - x[i], dy = y[q] - y[i], d = Math.hypot(dx, dy) || 1;
+            vx[i] += (dx / d) * 46 * dt;
+            vy[i] += (dy / d) * 46 * dt;
+          }
+        } else {
+          // deliğe en yakın uç yol gösterir, gövde izler
+          const a = seg(s, 0), b = seg(s, SEG - 1), lead = Math.abs(near(a) - x[a]) < Math.abs(near(b) - x[b]) ? 0 : SEG - 1;
+          for (let j = 0; j < SEG; j++) {
+            const i = seg(s, j), k = 1 - Math.abs(j - lead) / SEG, dx = near(i) - x[i];
+            vx[i] += Math.max(-1, Math.min(1, dx * 3)) * (10 + 30 * k) * dt;
+          }
+        }
+      }
+      return;
+    }
+    for (let i = 0; i < MAX; i++) {
+      if (!on[i]) continue;
+      const dx = near(i) - x[i], d = Math.abs(dx);
+      if (d < 0.5 && y[i] < SLAB + 0.5) {
+        loose[i] = 1;
+        vy[i] -= 12 * dt;
+        vx[i] += dx * 10 * dt;
+      } else if (y[i] < SLAB + 2.4) {
+        if (d < 1.1) loose[i] = 1;
+        vx[i] += Math.sign(dx) * 13 * dt;
+      }
+    }
+  }
   step(dt) {
     const { x, y, ox, oy, vx, vy, r, on, kind } = this, snake = kind === "snake";
     this.time += dt;
     if (this.feed) this.spawn();
+    this.pull(dt);
     this.crawl(dt);
     for (let i = 0; i < MAX; i++) {
       if (!on[i]) continue;
@@ -160,7 +216,7 @@ export class Rubble {
         for (let s = 0; s < SNAKES; s++) {
           if (!on[seg(s, 0)]) continue;
           for (let j = 1; j < SEG; j++) this.link(seg(s, j - 1), seg(s, j), LINK, 1);
-          for (let j = 2; j < SEG; j++) this.link(seg(s, j - 2), seg(s, j), LINK * 1.6, 0);
+          for (let j = 2; j < SEG; j++) this.link(seg(s, j - 2), seg(s, j), LINK * (this.sink[s] ? 0.9 : 1.6), 0);
         }
       this.head.fill(-1);
       for (let i = 0; i < MAX; i++) {
@@ -172,14 +228,15 @@ export class Rubble {
             for (let j = this.head[gy * GW + gx]; j >= 0; j = this.next[j]) {
               if ((i ^ j) & 1) continue;
               // aynı yılanın komşu boğumları çarpışmaz
+              if (snake && (this.sink[((i >> 1) / SEG | 0) * 2 + (i & 1)] || this.sink[((j >> 1) / SEG | 0) * 2 + (j & 1)])) continue;
               if (snake && i - j <= 4 && ((i >> 1) / SEG | 0) === ((j >> 1) / SEG | 0)) continue;
-              const dx = x[i] - x[j], dy = y[i] - y[j], m = r[i] + r[j], d2 = dx * dx + dy * dy;
+              const dx = x[i] - x[j], dy = y[i] - y[j], soft = this.loose[i] || this.loose[j], m = (r[i] + r[j]) * (soft ? 0.78 : 1), d2 = dx * dx + dy * dy;
               if (d2 >= m * m || d2 < 1e-9) continue;
               const d = Math.sqrt(d2), k = ((m - d) * 0.42) / d;
               x[i] += dx * k; y[i] += dy * k;
               x[j] -= dx * k; y[j] -= dy * k;
               // yüzey sürtünmesi: teğetsel kaymayı azalt
-              const tx = -dy / d, ty = dx / d, s = ((x[i] - ox[i] - x[j] + ox[j]) * tx + (y[i] - oy[i] - y[j] + oy[j]) * ty) * (snake ? 0.03 : 0.14);
+              const tx = -dy / d, ty = dx / d, s = ((x[i] - ox[i] - x[j] + ox[j]) * tx + (y[i] - oy[i] - y[j] + oy[j]) * ty) * (snake ? 0.03 : soft ? 0 : 0.14);
               x[i] -= tx * s; y[i] -= ty * s;
               x[j] += tx * s; y[j] += ty * s;
             }

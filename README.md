@@ -48,7 +48,7 @@ npm run build
 | `assets/` | Modeller, dokular, render edilmiş görseller |
 | `tools/` | Bu varlıkları üreten Python ve Blender betikleri |
 
-`npm run build` tüm varlıkları `game.js` içine gömer. `test.mjs` her bölümü 20 tahtada otomatik hamlelerle bitirir; süreyi ve oyuncu becerisini denemez.
+`npm run build` tüm varlıkları `game.js` içine gömer. `test.mjs` her bölümü 20 tahtada otomatik hamlelerle bitirir; süreyi ve oyuncu becerisini denemez. `drain.test.mjs` dört tehdidin de açılan sütunlardan takılmadan aktığını doğrular.
 
 ## Android
 
